@@ -1,12 +1,8 @@
 x-database-url: &database-url 'postgresql://cbp:${POSTGRES_PASSWORD:?Set a URL-safe POSTGRES_PASSWORD in .env}@db:5432/cbp'
 # Docker passes these predefined proxy args to RUN steps without storing them in the image.
-x-proxy-args: &proxy-args
-  HTTP_PROXY: ${HTTP_PROXY:-${http_proxy:-}}
-  HTTPS_PROXY: ${HTTPS_PROXY:-${https_proxy:-}}
-  NO_PROXY: ${NO_PROXY:-${no_proxy:-}}
-  http_proxy: ${HTTP_PROXY:-${http_proxy:-}}
-  https_proxy: ${HTTPS_PROXY:-${https_proxy:-}}
-  no_proxy: ${NO_PROXY:-${no_proxy:-}}
+# Value-less entries come from the shell or .env and are omitted when unset, so they never
+# override the proxy in Docker's own config (~/.docker/config.json or Docker Desktop) with blanks.
+x-proxy-args: &proxy-args [HTTP_PROXY, HTTPS_PROXY, NO_PROXY, http_proxy, https_proxy, no_proxy]
 x-web-build: &web-build
   context: .
   target: web
@@ -113,11 +109,8 @@ services:
     command: ['server']
     environment:
       VAULT_ADDR: http://127.0.0.1:8200
-    network_mode: service:web
-    depends_on:
-      web:
-        condition: service_started
-        restart: true
+    # Own network namespace, so recreating web does not restart (and reseal) Vault.
+    # The web app reaches it at http://vault:8200; no host port is published.
     cap_add: [IPC_LOCK]
     volumes:
       - cbp-vault:/vault/file
