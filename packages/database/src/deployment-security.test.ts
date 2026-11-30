@@ -66,9 +66,22 @@ test.skipIf(!databaseURL)(
         engine: 'Nginx',
         fullchain: 'chain',
       };
+      const preview = (candidate = job) =>
+        queueDeployments(db, { certificateId }, [candidate], 'Ansible', { dryRun: true });
+      expect((await preview({ ...job, endpoint: 'changed.example.test:443' })).status).toBe(
+        'changed',
+      );
+      expect(await preview()).toEqual({ status: 'ready' });
+      expect(
+        await db.select().from(deploymentJobs).where(eq(deploymentJobs.hostId, hostId)),
+      ).toHaveLength(0);
+      expect(
+        await db.select().from(deploymentRuns).where(eq(deploymentRuns.certificateId, certificateId)),
+      ).toHaveLength(0);
       expect((await queueDeployments(db, { certificateId }, [job], 'Ansible')).status).toBe(
         'queued',
       );
+      expect((await preview()).status).toBe('busy');
       expect(await claimDeployment(db, hostId, 'agent-hash', (row) => row.id)).toBeNull();
       expect(await revokeHostAgent(db, hostId, 'agent-hash')).toBe('ok');
       expect(

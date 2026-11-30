@@ -59,6 +59,12 @@ Configure the proxy with a browser-trusted certificate and forward requests to `
 
 For a fresh local test, run `bash setup-docker.sh localhost:50051` to use `http://127.0.0.1:3000`. Set `CBP_ADMIN_EMAILS` in `.env`, use the base Compose commands above, and keep the web port bound to loopback. HTTP requires the app to see a loopback peer. If Docker presents the connection as coming from a bridge address, use either HTTPS setup above. [Compose configuration guide](apps/controller/README.md#1-configure-the-deployment)
 
+### Interactive setup and updates
+
+Run `bash setup-docker.sh` with no arguments to be asked for the controller address, web origin, administrator emails, and whether to enable Vault and the Ansible worker. Your choices are written to `.env`, including `COMPOSE_PROFILES`, so plain `docker compose` commands include those services. The script also saves your proxy (asked interactively, or taken from `HTTPS_PROXY`/`HTTP_PROXY` in the shell) as `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` in `.env`, adding `localhost,127.0.0.1,db,vault` to `NO_PROXY`. Compose uses them for image builds and the web app's outbound requests. When they are set in neither the shell nor `.env`, builds fall back to the proxy in Docker's client configuration (`~/.docker/config.json` or Docker Desktop), so `--build-arg` is not needed. Docker's own image pulls use the Docker daemon's proxy settings instead.
+
+After pulling new code, run `bash update-docker.sh`. It rebuilds and restarts every enabled service except Vault, which keeps running and stays unsealed. With direct HTTPS, add `COMPOSE_FILE=compose.yaml:compose.https.yaml` to `.env` so the script and plain `docker compose` commands use both files.
+
 ### After startup
 
 Create the first administrator, then open `BETTER_AUTH_URL` and verify enrollment and certificate delivery. [Docker deployment guide](apps/controller/README.md#4-create-the-first-administrator)
@@ -67,7 +73,7 @@ Enable the optional `ansible` profile to run the Ansible worker alongside the co
 
 ## Vault deployment secrets
 
-CBP can store temporary deployment private keys and Ansible credentials in a Vault KV v2 engine mounted at `cbp`. Compose includes an optional single-node HashiCorp Vault service. It stores data in the `cbp-vault` volume, binds its API to loopback in the web container's network namespace, and is started with the `vault` profile.
+CBP can store temporary deployment private keys and Ansible credentials in a Vault KV v2 engine mounted at `cbp`. Compose includes an optional single-node HashiCorp Vault service. It stores data in the `cbp-vault` volume, serves its API at `http://vault:8200` on the Compose network without publishing a host port, and is started with the `vault` profile. Vault runs in its own container, so rebuilding or restarting the web app does not restart or reseal it.
 
 Vault is optional. Without it, deployments still work and hold each private key in web memory until a worker claims it. Saved credentials need Vault: the **Ansible credentials** page, host credential bindings, and saved certificate keys. Set `CBP_VAULT_ADDR` and `CBP_VAULT_TOKEN` together or not at all.
 
@@ -98,7 +104,7 @@ docker compose --profile vault exec vault vault token create -orphan -policy=cbp
 Copy the generated service token into `.env` and start the full stack. Keep the token out of Git and rotate it monthly before it expires.
 
 ```dotenv
-CBP_VAULT_ADDR=http://127.0.0.1:8200
+CBP_VAULT_ADDR=http://vault:8200
 CBP_VAULT_TOKEN=<generated-service-token>
 ```
 
@@ -135,7 +141,7 @@ The Compose image installs this policy from `vault/cbp-policy.hcl`.
 
 If Vault logs `open /vault/config/cbp.hcl: permission denied`, the image was built from a checkout whose files are readable only by root, such as one cloned with `umask 077`. Rebuild from a Dockerfile that copies the files with `--chmod`, or run `chmod 0644 vault/*.hcl` and rebuild with `docker compose --profile vault up -d --build vault`.
 
-The web app removes temporary credentials when a worker claims a job or an administrator cancels it. It also cleans up temporary entries older than one hour, including entries left by interrupted requests. Administrators can save a private key and shared Ansible credentials per certificate, or create named Ansible credentials and bind them to hosts. Bound host credentials are used for deployments unless a host-specific override is supplied. Saved credentials retain one Vault version. Saved keys are checked against the current certificate before use. Unbind host credentials before deleting them or their hosts, and delete saved certificate credentials before removing a certificate. Vault must remain available and unsealed for cleanup and deployments. Job expiration remains ten minutes, and this integration does not add approvals or staged rollouts. The bundled Compose service shares the web container's network namespace, so `http://127.0.0.1:8200` reaches Vault from the app. Use an HTTPS API address for Vault outside Compose. Protect the token and replace it before it expires.
+The web app removes temporary credentials when a worker claims a job or an administrator cancels it. It also cleans up temporary entries older than one hour, including entries left by interrupted requests. Administrators can save a private key and shared Ansible credentials per certificate, or create named Ansible credentials and bind them to hosts. Bound host credentials are used for deployments unless a host-specific override is supplied. Saved credentials retain one Vault version. Saved keys are checked against the current certificate before use. Unbind host credentials before deleting them or their hosts, and delete saved certificate credentials before removing a certificate. Vault must remain available and unsealed for cleanup and deployments. Job expiration remains ten minutes, and this integration does not add approvals or staged rollouts. The bundled Compose service is reachable from the app at `http://vault:8200`. Existing deployments that used `http://127.0.0.1:8200` must change `CBP_VAULT_ADDR`, recreate Vault once with `docker compose up -d vault`, and unseal it. If you set `NO_PROXY`, include `vault` in it. Use an HTTPS API address for Vault outside Compose. Protect the token and replace it before it expires.
 
 ## Alert notifications
 
@@ -151,13 +157,15 @@ For an existing local database, run `bun --filter @cbp/database db:setup-control
 
 Emails in `CBP_ADMIN_EMAILS` remain full-access administrators. The **Sudo** permission also grants full administrator access and can be assigned directly to a user or through a group. Users with permission management access can assign individual permissions under **Users**; group permissions are managed under **Groups** and combine with direct user permissions. Existing deployments apply the access-control tables and role grants when `db:setup-controller` runs.
 
-### Asset owners
+### Asset access
 
-Certificates, hosts, and Ansible credentials can have any mix of users and groups as owners. An asset with no owners is visible to every signed-in user. Once it has owners, only those users, members of those groups, and administrators (`CBP_ADMIN_EMAILS` or **Sudo**) can see or change it. Everyone else gets a 404 on its page, and it is left out of lists, the overview, alerts, and deployment history. Deployments, runs, and alerts follow the certificate or host they belong to.
+Certificates, hosts, and Ansible credentials have an **Access** list of users and groups, plus an **Everyone can see this** switch. With the switch on, every signed-in user can see the asset. With it off, only listed users, members of listed groups, and administrators (`CBP_ADMIN_EMAILS` or **Sudo**) can see it. Everyone else gets a 404 on its page, and it is left out of lists, the overview, alerts, and deployment history. Deployments, runs, and alerts follow the certificate or host they belong to. Assets created before the switch existed that have an empty list stay visible to everyone.
 
-The user who registers a certificate or host, or creates an Ansible credential, becomes its first owner. Change owners in the **Owners** section of a certificate or host page, or with **Owners** on the Ansible credentials page. Select **×** on a badge to remove that owner. This needs the asset's manage permission (**Manage certificates**, **Manage hosts**, or **Manage credentials**). Without **Sudo**, you must keep yourself or one of your groups as an owner, or remove every owner. Removing every owner, or deleting the last owning user or group, makes the asset visible to everyone again.
+Being on the access list only lets someone see an asset. Changing it still needs the matching permission, such as **Manage certificates** or **Manage deployments**. Permissions decide what someone can do, and the access list decides which assets they can do it to.
 
-Ownership only limits access to these assets. Notification channels and the audit log keep their own permissions, and channels that receive all alerts still get alerts for owned assets.
+The user who registers a certificate or host, or creates an Ansible credential, is added to its access list as its creator. Only a **Sudo** user can remove the creator. After that, the asset has no locked creator. Edit the list in the **Access** section of a certificate or host page, or with **Access** on the Ansible credentials page. This needs the asset's manage permission (**Manage certificates**, **Manage hosts**, or **Manage credentials**). The list cannot be empty unless everyone can see the asset, and without **Sudo** you must keep yourself or one of your groups on the list unless everyone can see it. Deleting the last listed user or group makes the asset visible to everyone again.
+
+The access list only limits access to these assets. Notification channels and the audit log keep their own permissions, and channels that receive all alerts still get alerts for restricted assets.
 
 ## Let’s Encrypt renewals
 

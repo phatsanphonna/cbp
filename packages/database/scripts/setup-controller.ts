@@ -196,6 +196,15 @@ try {
       on cbp_asset_owners(asset_kind, asset_id)
   `;
   await db.$client`
+    create table if not exists cbp_asset_access (
+      asset_kind text not null,
+      asset_id uuid not null,
+      creator_id text references cbp_auth_user(id) on delete set null,
+      everyone boolean not null default false,
+      primary key (asset_kind, asset_id)
+    )
+  `;
+  await db.$client`
     create table if not exists cbp_alerts (
       id uuid primary key default gen_random_uuid(),
       severity text not null,
@@ -374,7 +383,7 @@ try {
         public.cbp_auth_user, public.cbp_auth_session, public.cbp_auth_account, public.cbp_auth_verification,
         public.cbp_hosts, public.cbp_host_agents, public.cbp_certificates, public.cbp_certificate_versions, public.cbp_deployments,
         public.cbp_user_groups, public.cbp_user_group_members, public.cbp_user_group_permissions,
-        public.cbp_user_permissions, public.cbp_asset_owners
+        public.cbp_user_permissions, public.cbp_asset_owners, public.cbp_asset_access
         to cbp_web`);
       await tx.execute(
         sql`grant usage, select on sequence public.cbp_user_groups_id_seq to cbp_web`,

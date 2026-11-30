@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
-import { canAccessAsset, setAssetOwners, visibleAssetIds } from './asset-owners.js';
+import { addAssetOwner, canAccessAsset, setAssetOwners, visibleAssetIds } from './asset-owners.js';
 import { user } from './auth-schema.js';
 import { openDatabase } from './index.js';
 import { listCertificates, listHosts, removeCertificate } from './inventory.js';
 import {
+  assetAccess,
   assetOwners,
   certificates,
   hosts,
@@ -21,6 +22,7 @@ test.skipIf(!databaseURL)('owners limit who sees certificates, hosts, and creden
   const certificateId = randomUUID();
   const hostId = randomUUID();
   const credentialId = randomUUID();
+  const createdId = randomUUID();
   let groupId = 0;
   try {
     await db.insert(user).values(
@@ -52,11 +54,13 @@ test.skipIf(!databaseURL)('owners limit who sees certificates, hosts, and creden
     expect(await canAccessAsset(db, 'credential', credentialId, as(stranger))).toBe(true);
 
     expect(
-      await setAssetOwners(db, 'certificate', certificateId, [owner], [groupId]),
+      await setAssetOwners(db, 'certificate', certificateId, [owner], [groupId], false, false),
     ).toBe('saved');
-    await setAssetOwners(db, 'host', hostId, [owner], []);
-    await setAssetOwners(db, 'credential', credentialId, [], [groupId]);
-    expect(await setAssetOwners(db, 'host', hostId, [randomUUID()], [])).toBe('invalid-owners');
+    await setAssetOwners(db, 'host', hostId, [owner], [], false, false);
+    await setAssetOwners(db, 'credential', credentialId, [], [groupId], false, false);
+    expect(await setAssetOwners(db, 'host', hostId, [randomUUID()], [], false, false)).toBe(
+      'invalid-owners',
+    );
 
     expect(await seesCertificate(as(owner))).toBe(true);
     expect(await seesCertificate(as(member, [groupId]))).toBe(true);
@@ -73,15 +77,40 @@ test.skipIf(!databaseURL)('owners limit who sees certificates, hosts, and creden
     ]);
     expect(await visibleAssetIds(db, 'credential', [credentialId], as(owner))).toEqual([]);
 
+    // Everyone opens an owned asset without dropping its list.
+    await setAssetOwners(db, 'credential', credentialId, [], [groupId], true, false);
+    expect(await visibleAssetIds(db, 'credential', [credentialId], as(stranger))).toEqual([
+      credentialId,
+    ]);
+    expect(await seesCertificate(as(stranger))).toBe(false);
+
+    // The creator stays listed unless Sudo removes them, after which they are no longer locked.
+    await addAssetOwner(db, 'credential', createdId, owner);
+    expect(await setAssetOwners(db, 'credential', createdId, [member], [], false, false)).toBe(
+      'creator-required',
+    );
+    expect(await setAssetOwners(db, 'credential', createdId, [member], [], false, true)).toBe(
+      'saved',
+    );
+    expect(await setAssetOwners(db, 'credential', createdId, [stranger], [], false, false)).toBe(
+      'saved',
+    );
+
     expect(await removeCertificate(db, certificateId)).toBe(true);
     expect(
       await db.select().from(assetOwners).where(eq(assetOwners.assetId, certificateId)),
+    ).toEqual([]);
+    expect(
+      await db.select().from(assetAccess).where(eq(assetAccess.assetId, certificateId)),
     ).toEqual([]);
   } finally {
     try {
       await db
         .delete(assetOwners)
-        .where(inArray(assetOwners.assetId, [certificateId, hostId, credentialId]));
+        .where(inArray(assetOwners.assetId, [certificateId, hostId, credentialId, createdId]));
+      await db
+        .delete(assetAccess)
+        .where(inArray(assetAccess.assetId, [certificateId, hostId, credentialId, createdId]));
       await db.delete(certificates).where(eq(certificates.id, certificateId));
       await db.delete(hosts).where(eq(hosts.id, hostId));
       if (groupId) await db.delete(userGroups).where(eq(userGroups.id, groupId));

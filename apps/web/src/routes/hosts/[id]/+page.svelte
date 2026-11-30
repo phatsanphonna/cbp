@@ -148,7 +148,7 @@
   </header>
 
   <section class="mt-6 border" aria-labelledby="owners-heading">
-    <h2 id="owners-heading" class="border-b bg-muted px-4 py-3 text-sm font-medium">Owners</h2>
+    <h2 id="owners-heading" class="border-b bg-muted px-4 py-3 text-sm font-medium">Access</h2>
     <div class="p-4">
       <AssetOwners id="host-owners" owners={data.owners} options={data.ownerOptions} />
     </div>

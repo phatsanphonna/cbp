@@ -54,6 +54,9 @@ describe('audit targets', () => {
   test('uses the action to tell runs and hosts from the page entity', () => {
     expect(auditTargetKind('/certificates/[id]', 'Deploy certificate via Ansible')).toBe('run');
     expect(auditTargetKind('/certificates/[id]', 'Remove certificate')).toBe('certificate');
+    expect(auditTargetKind('/certificates/[id]/deploy', 'Dry run certificate deployment')).toBe(
+      'certificate',
+    );
     expect(auditTargetKind('/deployments/[id]', 'Cancel queued deployment')).toBe('job');
     expect(auditTargetKind('/ansible-credentials', 'Unbind Ansible credential')).toBe('host');
     expect(auditTargetKind('/ansible-credentials', 'Create Ansible credential')).toBe('credential');

@@ -94,8 +94,13 @@ const routeKinds: Record<string, AuditTargetKind> = {
 
 /** What an audit event's `targetId` refers to; depends on the action, not only the route. */
 export function auditTargetKind(route: string, action: string): AuditTargetKind | undefined {
+  if (route === '/certificates/[id]/deploy' && action === 'Dry run certificate deployment')
+    return 'certificate';
   // These actions store the deployment run or job id instead of the page id.
-  if (route === '/certificates/[id]' && action.startsWith('Deploy certificate')) return 'run';
+  if (
+    (route === '/certificates/[id]' || route === '/certificates/[id]/deploy') &&
+    action.startsWith('Deploy certificate')
+  ) return 'run';
   if (route === '/deployments/[id]' && action === 'Cancel queued deployment') return 'job';
   if (route === '/ansible-credentials' && /^(?:Un)?bind /.test(action)) return 'host';
   return routeKinds[route];

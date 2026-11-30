@@ -272,6 +272,7 @@ export async function queueDeployments(
   owner: { certificateId: string },
   payloads: DeploymentPayload[],
   defaultMethod: Job['method'] = 'Agent',
+  { dryRun = false } = {},
 ) {
   const hostIds = [...new Set(payloads.map(({ hostId }) => hostId))];
   if (!hostIds.length || hostIds.length !== payloads.length) return { status: 'invalid' } as const;
@@ -351,6 +352,7 @@ export async function queueDeployments(
         expiresAt,
       });
     }
+    if (dryRun) return { status: 'ready' } as const;
     await tx
       .update(deploymentJobs)
       .set({ status: 'Expired', detail: expiryDetail, finishedAt: sql`now()` })
@@ -484,7 +486,7 @@ export async function queueDeploymentRecovery(db: Database, sourceId: string, id
   });
 }
 
-function withDeploymentHost<T>(
+export function withDeploymentHost<T>(
   db: Database,
   hostId: string,
   worker: Worker,

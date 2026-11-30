@@ -41,6 +41,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
         groups,
         groupIds,
         directPermissions,
+        groupGrants,
         permissions,
       }) => {
         const isAdmin = isAdminEmail(email);
@@ -55,6 +56,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
           groups,
           groupIds,
           directPermissions,
+          groupGrants: isAdmin ? [] : groupGrants,
           permissions: isAdmin ? [] : permissions,
         };
       },
@@ -62,7 +64,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
     groups,
     canManageUsers,
     canManageGroups,
-    permissions: canManagePermissions ? accessPermissions : [],
+    permissions: accessPermissions,
     canManagePermissions,
     created: url.searchParams.get('created') === '1',
     removed: url.searchParams.get('removed') === '1',

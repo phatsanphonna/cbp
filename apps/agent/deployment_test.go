@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"math/big"
 	"path/filepath"
@@ -51,6 +52,22 @@ func TestVerifyDeploymentChainRequiresIntermediate(t *testing.T) {
 	roots := x509.NewCertPool()
 	roots.AddCert(root)
 	target := deploymentTarget{ServerName: "app.example.test", roots: roots}
+	const endpoint = "192.0.2.10:443"
+	config := agentConfig{
+		DeploymentServices: []string{"Nginx"},
+		Deployments:        map[string]deploymentTarget{endpoint: {ServerName: target.ServerName}},
+		deploymentRoots:    x509.NewCertPool(),
+	}
+	fullchain := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leafRaw})) +
+		string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: intermediateRaw}))
+	var unknown x509.UnknownAuthorityError
+	if err := verifyDryRun(config, endpoint, "Nginx", fullchain); !errors.As(err, &unknown) {
+		t.Fatalf("dry run with untrusted root = %v, want unknown authority", err)
+	}
+	config.deploymentRoots = roots
+	if err := verifyDryRun(config, endpoint, "Nginx", fullchain); err != nil {
+		t.Fatalf("dry run with private root and server name override: %v", err)
+	}
 	if err := verifyDeploymentChain([][]byte{leafRaw}, target); err == nil {
 		t.Fatal("chain without the intermediate was trusted")
 	}

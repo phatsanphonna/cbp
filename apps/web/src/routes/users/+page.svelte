@@ -49,6 +49,11 @@
       header: 'Groups',
     }),
     column.display({
+      id: 'permissions',
+      header: 'Effective permissions',
+      cell: ({ row }) => renderSnippet(effectivePermissions, row.original),
+    }),
+    column.display({
       id: 'actions',
       header: () => renderSnippet(actionsHeader),
       cell: ({ row }) => renderSnippet(userActions, row.original),
@@ -81,6 +86,17 @@
       ]),
     );
     permissionsOpen = true;
+  }
+
+  function grantingGroups(user: User, key: string) {
+    return user.groupGrants
+      .filter((grant) => grant.permission === key)
+      .map((grant) => grant.groupName);
+  }
+
+  // Group grants cannot be removed here, so show them as fixed checks.
+  function inheritedOnly(user: User, key: string) {
+    return !user.directPermissions.includes(key) && grantingGroups(user, key).length > 0;
   }
 
   function confirmRemove(user: (typeof data.users)[number]) {
@@ -279,10 +295,12 @@
                     id={`user-${selectedUser.id}-${permission.key}`}
                     name="permission"
                     value={permission.key}
-                    checked={permissionChecks[permission.key]}
+                    checked={permissionChecks[permission.key] ||
+                      inheritedOnly(selectedUser, permission.key)}
                     onCheckedChange={(checked) =>
                       changePermission(permission.key, checked === true)}
                     disabled={selectedUser.isAdmin ||
+                      inheritedOnly(selectedUser, permission.key) ||
                       (permission.key !== 'sudo' && permissionChecks.sudo)}
                   />
                   <Field.FieldLabel
@@ -292,8 +310,11 @@
                     <span class="font-medium">{permission.label}</span>
                     <span class="text-xs text-muted-foreground">
                       {permission.description}
-                      {#if selectedUser.permissions.includes(permission.key) && !selectedUser.directPermissions.includes(permission.key)}
-                        <span class="text-primary"> Granted through a group.</span>
+                      {#if grantingGroups(selectedUser, permission.key).length}
+                        <span class="text-primary">
+                          {inheritedOnly(selectedUser, permission.key) ? 'Granted' : 'Also granted'}
+                          by {grantingGroups(selectedUser, permission.key).join(', ')}.
+                        </span>
                       {/if}
                     </span>
                   </Field.FieldLabel>
@@ -322,6 +343,23 @@
     <span>{user.name}</span>
     {#if user.isAdmin || user.isSudo}<Badge variant="secondary">Sudo</Badge>{/if}
   </div>
+{/snippet}
+
+{#snippet effectivePermissions(user: User)}
+  {@const labels = data.permissions
+    .filter((permission) => user.permissions.includes(permission.key))
+    .map((permission) => permission.label)}
+  {#if user.isAdmin || user.isSudo}
+    <span>All</span>
+  {:else if labels.length}
+    <div class="flex flex-wrap gap-1">
+      {#each labels as label (label)}
+        <Badge variant="outline">{label}</Badge>
+      {/each}
+    </div>
+  {:else}
+    <span class="text-muted-foreground">None</span>
+  {/if}
 {/snippet}
 
 {#snippet actionsHeader()}

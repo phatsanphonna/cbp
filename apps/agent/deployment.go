@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -214,6 +215,27 @@ func verifyDeploymentChain(chain [][]byte, target deploymentTarget) error {
 	return err
 }
 
+func verifyDryRun(config agentConfig, endpoint, engine, fullchain string) error {
+	target, err := config.deploymentTarget(endpoint, engine)
+	if err != nil {
+		return err
+	}
+	var chain [][]byte
+	rest := []byte(strings.TrimSpace(fullchain))
+	for len(rest) > 0 {
+		block, remaining := pem.Decode(rest)
+		if block == nil || block.Type != "CERTIFICATE" {
+			return errors.New("invalid PEM certificate chain")
+		}
+		chain = append(chain, block.Bytes)
+		rest = remaining
+	}
+	if len(chain) == 0 {
+		return errors.New("empty certificate chain")
+	}
+	return verifyDeploymentChain(chain, target)
+}
+
 func certificateDiagnostic(err error, at time.Time) string {
 	detail := fmt.Sprintf("%s WARN deployment certificate verification failed error=%q", at.Format("2006/01/02 15:04:05 Z07:00"), err.Error())
 	return limitDeploymentDiagnostic(detail)
@@ -240,6 +262,14 @@ func deployPending(ctx context.Context, conn *grpc.ClientConn, config agentConfi
 		return err
 	}
 	fields := job.GetFields()
+	if checkID := fields["checkId"].GetStringValue(); checkID != "" {
+		result := map[string]any{"jobId": checkID, "outcome": "ok"}
+		if err := verifyDryRun(config, fields["endpoint"].GetStringValue(), fields["engine"].GetStringValue(), fields["fullchain"].GetStringValue()); err != nil {
+			result["outcome"] = "certificate"
+			result["diagnostic"] = certificateDiagnostic(err, time.Now())
+		}
+		return reportDeploymentResult(ctx, conn, result)
+	}
 	id := fields["id"].GetStringValue()
 	if id == "" {
 		return nil
@@ -295,7 +325,14 @@ func deployPending(ctx context.Context, conn *grpc.ClientConn, config agentConfi
 	} else {
 		appendLog("Deployment failed during " + outcome)
 	}
-	reply, _ := structpb.NewStruct(result)
+	return reportDeploymentResult(ctx, conn, result)
+}
+
+func reportDeploymentResult(ctx context.Context, conn *grpc.ClientConn, result map[string]any) error {
+	reply, err := structpb.NewStruct(result)
+	if err != nil {
+		return err
+	}
 	reportContext, stop := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
 	defer stop()
 	for attempt := 0; attempt < 3; attempt++ {

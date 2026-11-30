@@ -2,14 +2,20 @@ import { building, dev } from '$app/env';
 import { resolve as resolvePath } from '$app/paths';
 import { reconcileAlerts } from '@cbp/database/alerts';
 import { expireDeploymentJobs } from '@cbp/database/deployment-jobs';
-import { error, redirect } from '@sveltejs/kit';
+import { error, json, redirect } from '@sveltejs/kit';
 import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
 import { auditUserAction } from '#lib/server/audit-action.js';
 import { deliverAlertNotifications } from '#lib/server/alert-notifications.js';
 import { getAuth, isAdminEmail } from '#lib/server/auth.js';
 import { getDatabase } from '#lib/server/database.js';
 import { cleanupDeploymentSecrets } from '#lib/server/deployment-secrets.js';
-import { assetViewer, canWriteRouteAction, hasPermission } from '#lib/server/access-control.js';
+import {
+  assetViewer,
+  canWriteRouteAction,
+  devaluedMessage,
+  hasPermission,
+  writeDeniedMessage,
+} from '#lib/server/access-control.js';
 import { listUserGroupIds, listUserPermissions } from '@cbp/database/access-control';
 import { canAccessAsset } from '@cbp/database/asset-owners';
 import {
@@ -165,7 +171,7 @@ const handleRequest: Handle = async ({ event, resolve }) => {
         error(403, 'User management permission is required.');
     }
     if (
-      id === '/groups' &&
+      (id === '/groups' || id === '/groups/[id]') &&
       !hasPermission(event.locals.user, 'groups.manage') &&
       !hasPermission(event.locals.user, 'permissions.manage')
     ) {
@@ -182,7 +188,11 @@ const handleRequest: Handle = async ({ event, resolve }) => {
         [...event.url.searchParams.keys()].find((key) => key.startsWith('/'))?.slice(1) ??
         'default';
       if (!canWriteRouteAction(event.locals.user, id, action) && event.locals.user) {
-        error(403, 'Your account does not have permission to make this change.');
+        const message = writeDeniedMessage(id, action);
+        // Enhanced forms expect an ActionResult; a failure shows up as their usual toast.
+        if (event.request.headers.get('x-sveltekit-action') === 'true')
+          return json({ type: 'failure', status: 403, data: devaluedMessage(message) });
+        error(403, message);
       }
       if (!event.locals.user && !['/signin'].includes(id)) {
         error(403, 'Sign in to make this change.');

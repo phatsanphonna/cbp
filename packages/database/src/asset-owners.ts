@@ -2,7 +2,7 @@ import { and, asc, eq, exists, inArray, notExists, or, sql, type SQL } from 'dri
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { openDatabase } from './index.js';
 import { user } from './auth-schema.js';
-import { alerts, assetOwners, userGroups } from './inventory-schema.js';
+import { alerts, assetAccess, assetOwners, userGroups } from './inventory-schema.js';
 
 type Database = ReturnType<typeof openDatabase>;
 type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
@@ -16,7 +16,11 @@ function ownersOf(kind: AssetKind, id: AnyPgColumn | SQL) {
   return and(eq(assetOwners.assetKind, kind), sql`${assetOwners.assetId} = ${id}`);
 }
 
-// Unowned assets are visible to everyone; owned ones only to their users and group members.
+function accessOf(kind: AssetKind, id: AnyPgColumn | SQL) {
+  return and(eq(assetAccess.assetKind, kind), sql`${assetAccess.assetId} = ${id}`);
+}
+
+// Assets open to everyone, or with no owners (older ones), are visible to all; others only to their users and group members.
 export function visibleAsset(
   db: Pick<Database, 'select'>,
   kind: AssetKind,
@@ -26,6 +30,12 @@ export function visibleAsset(
   if (!viewer) return undefined;
   const owners = () => db.select({ one: sql`1` }).from(assetOwners);
   return or(
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(assetAccess)
+        .where(and(accessOf(kind, id), eq(assetAccess.everyone, true))),
+    ),
     notExists(owners().where(ownersOf(kind, id))),
     exists(
       owners().where(
@@ -61,13 +71,26 @@ export async function visibleAssetIds(
   if (!viewer) return ids;
   ids = ids.filter((id) => assetId.test(id));
   if (!ids.length) return ids;
-  const owned = await db
-    .select({ id: assetOwners.assetId, userId: assetOwners.userId, groupId: assetOwners.groupId })
-    .from(assetOwners)
-    .where(and(eq(assetOwners.assetKind, kind), inArray(assetOwners.assetId, ids)));
+  const [owned, open] = await Promise.all([
+    db
+      .select({ id: assetOwners.assetId, userId: assetOwners.userId, groupId: assetOwners.groupId })
+      .from(assetOwners)
+      .where(and(eq(assetOwners.assetKind, kind), inArray(assetOwners.assetId, ids))),
+    db
+      .select({ id: assetAccess.assetId })
+      .from(assetAccess)
+      .where(
+        and(
+          eq(assetAccess.assetKind, kind),
+          inArray(assetAccess.assetId, ids),
+          eq(assetAccess.everyone, true),
+        ),
+      ),
+  ]);
   return ids.filter((id) => {
     const owners = owned.filter((owner) => owner.id === id);
     return (
+      open.some((asset) => asset.id === id) ||
       !owners.length ||
       owners.some(
         (owner) =>
@@ -79,7 +102,7 @@ export async function visibleAssetIds(
 }
 
 export async function listAssetOwners(db: Database, kind: AssetKind, id: string) {
-  const [users, groups] = await Promise.all([
+  const [users, groups, [access]] = await Promise.all([
     db
       .select({ id: user.id, name: user.name, email: user.email })
       .from(assetOwners)
@@ -92,8 +115,17 @@ export async function listAssetOwners(db: Database, kind: AssetKind, id: string)
       .innerJoin(userGroups, eq(userGroups.id, assetOwners.groupId))
       .where(ownersOf(kind, sql`${id}::uuid`))
       .orderBy(asc(userGroups.name)),
+    db
+      .select({ creatorId: assetAccess.creatorId, everyone: assetAccess.everyone })
+      .from(assetAccess)
+      .where(accessOf(kind, sql`${id}::uuid`)),
   ]);
-  return { users, groups };
+  return {
+    users,
+    groups,
+    creatorId: access?.creatorId ?? null,
+    everyone: Boolean(access?.everyone) || (!users.length && !groups.length),
+  };
 }
 
 export async function listOwnerOptions(db: Database) {
@@ -116,11 +148,22 @@ export async function setAssetOwners(
   id: string,
   userIds: string[],
   groupIds: number[],
+  everyone: boolean,
+  // Only Sudo may drop the creator from the list.
+  canRemoveCreator: boolean,
 ) {
   if (!assetId.test(id)) return 'missing' as const;
   const users = [...new Set(userIds)];
   const groups = [...new Set(groupIds)];
   return db.transaction(async (tx) => {
+    const [access] = await tx
+      .select({ creatorId: assetAccess.creatorId })
+      .from(assetAccess)
+      .where(accessOf(kind, sql`${id}::uuid`))
+      .for('update');
+    const creatorId = access?.creatorId ?? null;
+    const keepsCreator = !creatorId || users.includes(creatorId);
+    if (!keepsCreator && !canRemoveCreator) return 'creator-required' as const;
     if (users.length) {
       const found = await tx.select({ id: user.id }).from(user).where(inArray(user.id, users));
       if (found.length !== users.length) return 'invalid-owners' as const;
@@ -133,16 +176,23 @@ export async function setAssetOwners(
         .for('key share');
       if (found.length !== groups.length) return 'invalid-owners' as const;
     }
-    await removeAssetOwners(tx, kind, id);
+    await tx.delete(assetOwners).where(ownersOf(kind, sql`${id}::uuid`));
     const rows = [
       ...users.map((userId) => ({ assetKind: kind, assetId: id, userId })),
       ...groups.map((groupId) => ({ assetKind: kind, assetId: id, groupId })),
     ];
     if (rows.length) await tx.insert(assetOwners).values(rows);
+    // A creator removed by Sudo is no longer locked in.
+    const settings = { everyone, creatorId: keepsCreator ? creatorId : null };
+    await tx
+      .insert(assetAccess)
+      .values({ assetKind: kind, assetId: id, ...settings })
+      .onConflictDoUpdate({ target: [assetAccess.assetKind, assetAccess.assetId], set: settings });
     return 'saved' as const;
   });
 }
 
+// Records the user who created an asset as its first owner, who stays on the list unless Sudo removes them.
 export async function addAssetOwner(
   db: Database | Transaction,
   kind: AssetKind,
@@ -153,10 +203,15 @@ export async function addAssetOwner(
     .insert(assetOwners)
     .values({ assetKind: kind, assetId: id, userId })
     .onConflictDoNothing();
+  await db
+    .insert(assetAccess)
+    .values({ assetKind: kind, assetId: id, creatorId: userId })
+    .onConflictDoNothing();
 }
 
 export async function removeAssetOwners(db: Database | Transaction, kind: AssetKind, id: string) {
   await db.delete(assetOwners).where(ownersOf(kind, sql`${id}::uuid`));
+  await db.delete(assetAccess).where(accessOf(kind, sql`${id}::uuid`));
 }
 
 // Host alerts target a host id; every other alert rule targets a certificate id.
