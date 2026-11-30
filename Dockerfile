@@ -41,19 +41,44 @@ COPY apps/controller/go.mod apps/controller/go.mod
 COPY packages/agent-rpc/ packages/agent-rpc/
 RUN --mount=type=cache,target=/root/.cache/go-build --mount=type=cache,target=/go/pkg/mod \
     for arch in amd64 arm64; do \
-      CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -trimpath -o "/out/cbp-agent-linux-$arch" ./apps/agent || exit 1; \
+      CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -trimpath -ldflags="-s -w" -o "/out/cbp-agent-linux-$arch" ./apps/agent || exit 1; \
     done
 
-FROM oven/bun:1.4.5 AS web
+# Builds the web app with every dependency; nothing from this stage ships except its output.
+FROM oven/bun:1.4.5 AS web-build
 USER root
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY apps/web/package.json apps/web/package.json
 COPY packages/database/package.json packages/database/package.json
-RUN umask 022 && bun install --frozen-lockfile --ignore-scripts
+RUN --mount=type=cache,target=/root/.bun/install/cache \
+    umask 022 && bun install --frozen-lockfile --ignore-scripts
 COPY apps/web/ apps/web/
 COPY packages/database/ packages/database/
 RUN umask 022 && bun run --filter web build && chmod -R a+rX /app
+
+# Production packages only: the server bundle, db:setup-controller and auth:create-user need nothing else.
+# --omit=optional skips optional peers (better-auth lists SvelteKit, Vite and drizzle-kit as optional).
+FROM oven/bun:1.4.5-slim AS web-deps
+USER root
+WORKDIR /app
+COPY package.json bun.lock ./
+COPY apps/web/package.json apps/web/package.json
+COPY packages/database/package.json packages/database/package.json
+RUN --mount=type=cache,target=/root/.bun/install/cache \
+    umask 022 && bun install --frozen-lockfile --production --omit=optional --ignore-scripts \
+    && chmod -R a+rX /app
+
+FROM oven/bun:1.4.5-slim AS web
+WORKDIR /app
+COPY --from=web-deps /app/ /app/
+COPY --from=web-build /app/apps/web/dist/ apps/web/dist/
+COPY --from=web-build /app/apps/web/scripts/ apps/web/scripts/
+# auth:create-user runs from source and imports src/lib/server/auth-options.ts.
+COPY --from=web-build /app/apps/web/src/ apps/web/src/
+COPY --from=web-build /app/packages/database/src/ packages/database/src/
+COPY --from=web-build /app/packages/database/scripts/ packages/database/scripts/
+COPY --from=web-build /app/packages/database/drizzle/ packages/database/drizzle/
 COPY --from=agent-build /out/ /opt/cbp/agent-downloads/
 ENV CBP_AGENT_DOWNLOAD_DIR=/opt/cbp/agent-downloads
 ENV NODE_ENV=production

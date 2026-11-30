@@ -1,5 +1,8 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import { goto } from '$app/navigation';
+  import FormSelect from '#lib/components/svelte/form-select.svelte';
+  import { Field, FieldLabel } from '#lib/components/ui/field/index.ts';
   import { createColumnHelper, renderSnippet } from '@tanstack/svelte-table';
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -41,11 +44,11 @@
   ]);
 
   const views = [
-    { status: undefined, label: 'All' },
-    { status: 'active', label: 'In progress' },
-    { status: 'attention', label: 'Needs attention' },
-    { status: 'deployed', label: 'Deployed' },
-  ] as const;
+    { value: 'all', label: 'All deployments' },
+    { value: 'active', label: 'In progress' },
+    { value: 'attention', label: 'Needs attention' },
+    { value: 'deployed', label: 'Deployed' },
+  ];
 
   function href(changes: { status?: string; page?: number }) {
     const status = 'status' in changes ? changes.status : data.status;
@@ -75,32 +78,32 @@
     <Button href={resolve('/certificates')}>Deploy a certificate</Button>
   </header>
 
-  <nav class="mt-5 flex flex-wrap items-center gap-1" aria-label="Deployment views">
-    {#each views as view (view.label)}
-      <Button
-        href={href({ status: view.status })}
-        variant={data.status === view.status ? 'secondary' : 'ghost'}
-        aria-current={data.status === view.status ? 'page' : undefined}
-        size="sm"
-      >
-        {view.label}
-      </Button>
-    {/each}
-  </nav>
-
-  <form method="GET" role="search" class="mt-4 mb-3">
-    {#if data.status}
-      <input type="hidden" name="status" value={data.status} />
-    {/if}
-    <Input
-      type="search"
-      name="q"
-      value={data.search}
-      aria-label="Search deployments"
-      placeholder="Search by job ID or certificate"
-      class="max-w-72"
-    />
-  </form>
+  <div class="mt-6 mb-3 flex flex-wrap items-end gap-3">
+    <form method="GET" role="search">
+      {#if data.status}
+        <input type="hidden" name="status" value={data.status} />
+      {/if}
+      <Input
+        type="search"
+        name="q"
+        value={data.search}
+        aria-label="Search deployments"
+        placeholder="Search by job ID or certificate"
+        class="w-64"
+      />
+    </form>
+    <Field class="w-56">
+      <FieldLabel for="deployment-view">Show</FieldLabel>
+      <FormSelect
+        id="deployment-view"
+        name="status"
+        items={views}
+        value={data.status ?? 'all'}
+        onValueChange={(value) =>
+          goto(href({ status: value === 'all' ? undefined : value }))}
+      />
+    </Field>
+  </div>
 
   <DataTable
     caption="Certificate deployment history"

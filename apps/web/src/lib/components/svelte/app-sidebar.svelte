@@ -6,6 +6,7 @@
     History,
     KeyRound,
     LayoutDashboard,
+    ListChecks,
     LogIn,
     LogOut,
     Network,
@@ -88,6 +89,7 @@
       label: 'Docs',
       items: [
         { label: 'Alert', route: '/docs/alert', icon: BookOpen },
+        { label: 'Alert list', route: '/docs/alert-list', icon: ListChecks },
         { label: 'Controller', route: '/docs/controller', icon: Network },
         { label: 'Agent', route: '/docs/agent', icon: Terminal },
       ],
