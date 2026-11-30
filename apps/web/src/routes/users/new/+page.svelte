@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ChevronLeft } from '@lucide/svelte';
   import { enhance } from '$app/forms';
   import { notifyFormResult } from '#lib/components/svelte/form-feedback.js';
   import { resolve } from '$app/paths';
@@ -28,7 +29,7 @@
         Create an account that can sign in with a username or email address.
       </p>
     </div>
-    <Button href={resolve('/users')} variant="outline">Back to users</Button>
+    <Button href={resolve('/users')} variant="link"><ChevronLeft data-icon="inline-start" aria-hidden="true" /> Back to users</Button>
   </header>
 
   <form

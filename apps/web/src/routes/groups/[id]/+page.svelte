@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ChevronLeft } from '@lucide/svelte';
   import { enhance, type SubmitFunction } from '$app/forms';
   import { resolve } from '$app/paths';
   import { toast } from 'svelte-sonner';
@@ -91,7 +92,7 @@
         {group.permissions.length === 1 ? 'permission' : 'permissions'}
       </p>
     </div>
-    <Button href={groupsPath} variant="outline">Back to groups</Button>
+    <Button href={groupsPath} variant="link"><ChevronLeft data-icon="inline-start" aria-hidden="true" /> Back to groups</Button>
   </header>
 
   {#if data.canManageGroups}
@@ -108,7 +109,7 @@
           <Field.FieldLabel for="group-name" required>Group name</Field.FieldLabel>
           <Input id="group-name" name="name" value={group.name} maxlength={80} required />
         </Field.Field>
-        <Button type="submit" variant="outline" disabled={savingName}>
+        <Button type="submit" disabled={savingName}>
           {savingName ? 'Saving…' : 'Save name'}
         </Button>
       </form>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ChevronLeft } from '@lucide/svelte';
   import { enhance } from '$app/forms';
   import { toast } from 'svelte-sonner';
   import { notifyFormResult } from '#lib/components/svelte/form-feedback.js';
@@ -29,7 +30,7 @@
         Register a server or appliance in the host inventory.
       </p>
     </div>
-    <Button href={resolve('/hosts')} variant="outline">Back to hosts</Button>
+    <Button href={resolve('/hosts')} variant="link"><ChevronLeft data-icon="inline-start" aria-hidden="true" /> Back to hosts</Button>
   </header>
 
   <form

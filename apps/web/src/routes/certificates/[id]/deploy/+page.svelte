@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ChevronLeft } from '@lucide/svelte';
   import { resolve } from '$app/paths';
   import { Button } from '#lib/components/ui/button/index.ts';
   import DeployCertificateForm from '#lib/components/svelte/deploy-certificate-form.svelte';
@@ -75,10 +76,10 @@
     <header class="grid gap-3">
       <Button
         href={resolve('/certificates/[id]', { id: certificate.id })}
-        variant="ghost"
-        size="sm"
+        variant="link"
         class="w-fit px-0"
       >
+        <ChevronLeft data-icon="inline-start" aria-hidden="true" />
         Back to certificate
       </Button>
       <div class="grid gap-1">

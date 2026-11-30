@@ -18,6 +18,7 @@
     "./overview": "./src/overview.ts"
   },
   "scripts": {
+    "db:generate": "bun --env-file=../../.env.local --bun drizzle-kit generate",
     "db:push": "bun --env-file=../../.env.local --bun drizzle-kit push",
     "db:setup-controller": "bun --env-file=../../.env.local scripts/setup-controller.ts"
   },

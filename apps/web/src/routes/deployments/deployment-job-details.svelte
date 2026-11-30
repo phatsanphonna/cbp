@@ -20,7 +20,7 @@
   import { Input } from '#lib/components/ui/input/index.ts';
   import * as Select from '#lib/components/ui/select/index.ts';
   import * as Table from '#lib/components/ui/table/index.ts';
-  import { ArrowDown, Ellipsis } from '@lucide/svelte';
+  import { ArrowDown, Ellipsis, ChevronLeft } from '@lucide/svelte';
   import {
     nextDeploymentExpiry,
     watchDeploymentUpdates,
@@ -178,7 +178,7 @@
       {/if}
       {#if active}<p class="text-xs text-muted-foreground">Updates automatically.</p>{/if}
     </div>
-    <Button href={resolve('/deployments')} variant="outline" size="sm">All deployments</Button>
+    <Button href={resolve('/deployments')} variant="link"><ChevronLeft data-icon="inline-start" aria-hidden="true" /> All deployments</Button>
   </header>
 
   {#if queuedAgent}

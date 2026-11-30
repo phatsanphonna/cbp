@@ -4,7 +4,7 @@
   import DiscordIcon from '@icons-pack/svelte-simple-icons/icons/SiDiscord';
   import LineIcon from '@icons-pack/svelte-simple-icons/icons/SiLine';
   import TelegramIcon from '@icons-pack/svelte-simple-icons/icons/SiTelegram';
-  import { Ellipsis, Hash, Mail, UsersRound, Webhook } from '@lucide/svelte';
+  import { Ellipsis, Hash, Mail, UsersRound, Webhook, ChevronLeft } from '@lucide/svelte';
   import { untrack } from 'svelte';
   import { toast } from 'svelte-sonner';
   import AlertSeverityBadge from '#lib/components/svelte/alert-severity-badge.svelte';
@@ -251,7 +251,7 @@
         Choose where certificate and host alerts should go.
       </p>
     </div>
-    <Button href={resolve('/alerts')} variant="outline">Back to alerts</Button>
+    <Button href={resolve('/alerts')} variant="link"><ChevronLeft data-icon="inline-start" aria-hidden="true" /> Back to alerts</Button>
   </header>
 
   <p class="mt-4 text-xs text-muted-foreground">
