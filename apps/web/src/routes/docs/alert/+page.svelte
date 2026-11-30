@@ -1,43 +1,12 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import SetupCommands from '#lib/components/svelte/setup-commands.svelte';
-  import AlertSeverityBadge from '#lib/components/svelte/alert-severity-badge.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import * as Table from '#lib/components/ui/table/index.ts';
 
   const sections = [
-    { id: 'alert-rules', label: 'Alert list' },
     { id: 'notification-setup', label: 'Set up notifications' },
     { id: 'delivery', label: 'How delivery works' },
   ];
-
-  const alertRules = [
-    {
-      severity: 'Warning',
-      trigger: 'Certificate expires in more than 7 days and no more than 30 days.',
-      message: 'Certificate for example.com expires within 30 days.',
-    },
-    {
-      severity: 'High',
-      trigger: 'Certificate expires within 7 days and is still valid.',
-      message: 'Certificate for example.com expires within 7 days.',
-    },
-    {
-      severity: 'Critical',
-      trigger: 'Certificate reaches its expiry time.',
-      message: 'Certificate for example.com has expired.',
-    },
-    {
-      severity: 'High',
-      trigger: 'Three consecutive host probes return no reply.',
-      message: 'web-01 has not replied to 3 consecutive probes.',
-    },
-    {
-      severity: 'High',
-      trigger: 'An agent finds a listener serving a certificate other than the deployed one.',
-      message: 'web-01 (example.com:443) is not serving the deployed certificate for example.com.',
-    },
-  ] as const;
 </script>
 
 <svelte:head>
@@ -48,7 +17,10 @@
   <header class="mb-7 grid gap-1.5">
     <h1 id="alert-guide" class="font-heading text-xl font-semibold">Alert guide</h1>
     <p class="text-sm text-muted-foreground">
-      See what triggers a certificate or host alert and how to send it to your team.
+      Send alerts to your team. For every alert CBP raises and what triggers it, see the
+      <a href={resolve('/docs/alert-list')} class="text-primary underline underline-offset-4"
+        >alert list</a
+      >.
     </p>
   </header>
 
@@ -74,61 +46,12 @@
 
     <article class="grid min-w-0 gap-7 text-sm leading-relaxed lg:col-start-1 lg:row-start-1">
       <section
-        id="alert-rules"
-        aria-labelledby="alert-rules-heading"
-        class="grid scroll-m-4 gap-3 border-t pt-5"
-      >
-        <h2 id="alert-rules-heading" class="font-heading text-base font-semibold">1. Alert list</h2>
-        <p>These are all the alerts CBP currently generates.</p>
-        <div class="border">
-          <Table.Root class="whitespace-normal">
-            <Table.Caption class="sr-only">Alert triggers and example messages</Table.Caption>
-            <Table.Header class="bg-muted">
-              <Table.Row>
-                <Table.Head scope="col">Severity</Table.Head>
-                <Table.Head scope="col">Trigger</Table.Head>
-                <Table.Head scope="col">Example message</Table.Head>
-              </Table.Row>
-            </Table.Header>
-            <Table.Body>
-              {#each alertRules as rule (rule.message)}
-                <Table.Row>
-                  <Table.Cell>
-                    <AlertSeverityBadge severity={rule.severity} />
-                  </Table.Cell>
-                  <Table.Cell class="min-w-40 whitespace-normal">{rule.trigger}</Table.Cell>
-                  <Table.Cell class="min-w-40 whitespace-normal">{rule.message}</Table.Cell>
-                </Table.Row>
-              {/each}
-            </Table.Body>
-          </Table.Root>
-        </div>
-        <p>
-          A certificate keeps one open expiry alert as its severity changes. Renewing it beyond the
-          30-day window resolves the alert. A host alert resolves after a probe returns a status
-          other than no reply.
-        </p>
-        <p>
-          CBP checks alert conditions about once a minute. The bell in the header shows the open
-          alert count and links to the open alerts list.
-        </p>
-        <Button
-          href={resolve('/alerts') + '?status=open'}
-          variant="outline"
-          size="sm"
-          class="w-fit"
-        >
-          View open alerts
-        </Button>
-      </section>
-
-      <section
         id="notification-setup"
         aria-labelledby="notification-setup-heading"
         class="grid scroll-m-4 gap-3 border-t pt-5"
       >
         <h2 id="notification-setup-heading" class="font-heading text-base font-semibold">
-          2. Set up notifications
+          1. Set up notifications
         </h2>
         <p>
           For an existing local database, run this command from the repository root using the
@@ -213,7 +136,7 @@
         class="grid scroll-m-4 gap-3 border-t pt-5"
       >
         <h2 id="delivery-heading" class="font-heading text-base font-semibold">
-          3. How delivery works
+          2. How delivery works
         </h2>
         <p>
           Open a saved channel’s <strong>Actions</strong> menu and select

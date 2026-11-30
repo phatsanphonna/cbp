@@ -1,4 +1,4 @@
-import { and, eq, gte, isNotNull, isNull, like, notInArray, or, sql } from 'drizzle-orm';
+import { and, eq, gt, gte, isNotNull, isNull, like, notInArray, or, sql } from 'drizzle-orm';
 import { visibleAlert, type Viewer } from './asset-owners.js';
 import type { openDatabase } from './index.js';
 import {
@@ -17,13 +17,16 @@ const certificateRule = 'certificate-expiry:%';
 const hostRule = 'host-no-reply:%';
 const driftRule = 'listener-drift:%';
 const endpointRule = 'endpoint-expiry:%';
+const endpointErrorRule = 'endpoint-error:%';
+const renewalRule = 'renewal-failed:%';
 
-function expiryLevel(validUntil: Date, now: Date) {
+export function expiryLevel(validUntil: Date, now: Date) {
   const remaining = validUntil.getTime() - now.getTime();
   if (remaining <= 0) return { severity: 'Critical', condition: 'has expired' } as const;
   if (remaining <= 7 * day) return { severity: 'High', condition: 'expires within 7 days' } as const;
   if (remaining <= 30 * day)
     return { severity: 'Warning', condition: 'expires within 30 days' } as const;
+  if (remaining <= 60 * day) return { severity: 'Info', condition: 'expires within 60 days' } as const;
   return null;
 }
 
@@ -58,7 +61,8 @@ export async function claimAlertDeliveries(
           sql`, `,
         )})
         and (c.certificate_ids is null or (
-          (a.rule_key like ${certificateRule} or a.rule_key like ${driftRule})
+          (a.rule_key like ${certificateRule} or a.rule_key like ${driftRule}
+            or a.rule_key like ${renewalRule})
           and exists (
             select 1 from ${certificates} cert
             where cert.id = any(c.certificate_ids) and cert.id::text = a.target_id
@@ -123,7 +127,7 @@ export async function reconcileAlerts(db: Database, now = new Date()) {
     const desired: Array<{
       ruleKey: string;
       targetId: string;
-      severity: 'Warning' | 'High' | 'Critical';
+      severity: 'Info' | 'Warning' | 'High' | 'Critical';
       message: string;
       target: string;
     }> = [];
@@ -152,20 +156,63 @@ export async function reconcileAlerts(db: Database, now = new Date()) {
         endpoint: monitoredEndpoints.endpoint,
         serverName: monitoredEndpoints.serverName,
         validUntil: monitoredEndpoints.validUntil,
+        error: monitoredEndpoints.error,
       })
-      .from(monitoredEndpoints)
-      .where(isNotNull(monitoredEndpoints.validUntil))) {
-      const expiry = endpoint.validUntil && expiryLevel(endpoint.validUntil, now);
-      if (!expiry) continue;
+      .from(monitoredEndpoints)) {
       const target = endpoint.serverName
         ? `${endpoint.endpoint} (${endpoint.serverName})`
         : endpoint.endpoint;
+      const expiry = endpoint.validUntil && expiryLevel(endpoint.validUntil, now);
+      if (expiry)
+        desired.push({
+          ruleKey: `endpoint-expiry:${endpoint.id}`,
+          targetId: endpoint.id,
+          severity: expiry.severity,
+          message: `Certificate served by ${target} ${expiry.condition}.`,
+          target,
+        });
+      if (endpoint.error)
+        desired.push({
+          ruleKey: `endpoint-error:${endpoint.id}`,
+          targetId: endpoint.id,
+          severity: 'Info',
+          message: `Check of ${target} failed: ${endpoint.error}.`,
+          target,
+        });
+    }
+
+    // A failure keeps renewal_retry_at; a success clears it, so warnings saved after a success
+    // (e.g. Vault not configured) do not alert. A retry clears renewal_error while it runs, so an
+    // open alert is kept until the retry succeeds or fails again.
+    for (const renewal of await tx
+      .select({
+        id: certificates.id,
+        domain: certificates.domain,
+        error: certificates.renewalError,
+        openMessage: alerts.message,
+      })
+      .from(certificates)
+      .leftJoin(
+        alerts,
+        and(
+          eq(alerts.ruleKey, sql`'renewal-failed:' || ${certificates.id}`),
+          isNull(alerts.resolvedAt),
+        ),
+      )
+      .where(
+        or(
+          and(isNotNull(certificates.renewalError), isNotNull(certificates.renewalRetryAt)),
+          and(gt(certificates.renewalRetryAt, now), isNotNull(alerts.id)),
+        ),
+      )) {
       desired.push({
-        ruleKey: `endpoint-expiry:${endpoint.id}`,
-        targetId: endpoint.id,
-        severity: expiry.severity,
-        message: `Certificate served by ${target} ${expiry.condition}.`,
-        target,
+        ruleKey: `renewal-failed:${renewal.id}`,
+        targetId: renewal.id,
+        severity: 'Info',
+        message: renewal.error
+          ? `Automatic renewal for ${renewal.domain} failed: ${renewal.error}`
+          : (renewal.openMessage ?? `Automatic renewal for ${renewal.domain} failed.`),
+        target: renewal.domain,
       });
     }
 
@@ -220,6 +267,8 @@ export async function reconcileAlerts(db: Database, now = new Date()) {
             like(alerts.ruleKey, hostRule),
             like(alerts.ruleKey, driftRule),
             like(alerts.ruleKey, endpointRule),
+            like(alerts.ruleKey, endpointErrorRule),
+            like(alerts.ruleKey, renewalRule),
           ),
           activeKeys.length ? notInArray(alerts.ruleKey, activeKeys) : undefined,
         ),

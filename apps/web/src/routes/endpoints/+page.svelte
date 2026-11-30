@@ -133,7 +133,7 @@
     <Dialog.Header>
       <Dialog.Title>Add endpoint</Dialog.Title>
       <Dialog.Description>
-        CBP checks the endpoint right away, then every hour, and raises an alert 30 days before
+        CBP checks the endpoint right away, then every hour, and raises alerts from 60 days before
         its certificate expires.
       </Dialog.Description>
     </Dialog.Header>
