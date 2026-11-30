@@ -1,7 +1,12 @@
-import { listDeploymentRuns, listDeploymentTargets } from '@cbp/database/deployment-jobs';
+import {
+  deploymentRunStatuses,
+  type DeploymentRunStatus,
+  listDeploymentRuns,
+  listDeploymentTargets,
+} from '@cbp/database/deployment-jobs';
 import { error, redirect } from '@sveltejs/kit';
 import { resolve } from '$app/paths';
-import { dateFormatter } from '#lib/server/date-formatter.js';
+import { dateFormatter, relativeTime } from '#lib/server/date-formatter.js';
 import { getDatabase } from '#lib/server/database.js';
 import { displayCertificateDomain } from '../certificates/display-domain.js';
 import { jobIdPattern } from './deployment-view.server.js';
@@ -28,17 +33,29 @@ export const load: PageServerLoad = async ({ url, cookies, depends, locals }) =>
   const offset = (requested - 1) * pageSize;
   const page =
     Number.isSafeInteger(offset) && offset >= 0 && Number.isInteger(requested) ? requested : 1;
-  const rows = await listDeploymentRuns(database, (page - 1) * pageSize, pageSize + 1, viewer);
+  const search = url.searchParams.get('q')?.trim().slice(0, 200) || undefined;
+  const statusParam = url.searchParams.get('status');
+  const status = deploymentRunStatuses.find((value) => value === statusParam) as
+    | DeploymentRunStatus
+    | undefined;
+  const rows = await listDeploymentRuns(database, (page - 1) * pageSize, pageSize + 1, viewer, {
+    search,
+    status,
+  });
   const format = dateFormatter(timezone);
+  const now = Date.now();
 
   return {
     page,
+    search: search ?? '',
+    status,
     hasNext: rows.length > pageSize,
     runs: rows.slice(0, pageSize).map(({ domain, sans, submittedAt, ...run }) => ({
       ...run,
       certificateName: displayCertificateDomain(domain, sans),
       submittedAt: submittedAt?.toISOString(),
       submittedLabel: submittedAt ? format.format(submittedAt) : undefined,
+      submittedAgo: submittedAt ? relativeTime(submittedAt, now) : undefined,
     })),
   };
 };

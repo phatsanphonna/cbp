@@ -69,6 +69,11 @@ const actionLabels: Record<string, Record<string, string>> = {
   },
   '/deployments/[id]': { cancel: 'Cancel queued deployment' },
   '/alerts': { clear: 'Clear alert' },
+  '/endpoints': {
+    add: 'Add monitored endpoint',
+    check: 'Check monitored endpoint',
+    remove: 'Remove monitored endpoint',
+  },
   '/alerts/channels': {
     add: 'Add notification channel',
     edit: 'Edit notification channel',

@@ -39,7 +39,7 @@
     variant={status === 'Failed' || status === 'Expired'
       ? 'destructive'
       : status === 'Deployed'
-        ? 'secondary'
+        ? 'success'
         : 'outline'}
   >
     {#if status === 'Queued' || status === 'Running'}

@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { and, asc, desc, eq, gt, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
 import { withAgentHost } from './host-agents.js';
 import { visibleAsset, type Viewer } from './asset-owners.js';
 import type { openDatabase } from './index.js';
@@ -103,20 +103,28 @@ const runFields = {
   fingerprint: deploymentRuns.certificateFingerprint,
 };
 
+export const deploymentRunStatuses = ['active', 'attention', 'deployed'] as const;
+export type DeploymentRunStatus = (typeof deploymentRunStatuses)[number];
+
 export function listDeploymentRuns(
   db: Database,
   offset: number,
   limit: number,
   viewer?: Viewer,
+  filter: { search?: string; status?: DeploymentRunStatus } = {},
 ) {
+  const targets = sql<number>`count(${deploymentJobs.id})`.mapWith(Number);
+  const deployed = sql<number>`count(*) filter (where ${deploymentJobs.status} = 'Deployed')`.mapWith(
+    Number,
+  );
+  const running = sql<number>`count(*) filter (where ${active} and ${unexpired})`.mapWith(Number);
+  const pattern = filter.search && `%${filter.search.replace(/[\\%_]/g, '\\$&')}%`;
   return db
     .selectDistinct({
       ...runFields,
-      targets: sql<number>`count(${deploymentJobs.id})`.mapWith(Number),
-      deployed: sql<number>`count(*) filter (where ${deploymentJobs.status} = 'Deployed')`.mapWith(
-        Number,
-      ),
-      active: sql<number>`count(*) filter (where ${active} and ${unexpired})`.mapWith(Number),
+      targets,
+      deployed,
+      active: running,
       nextExpiryIn: sql<
         number | null
       >`extract(epoch from (min(${deploymentJobs.expiresAt}) filter (where ${active} and ${unexpired}) - now())) * 1000`.mapWith(
@@ -125,8 +133,28 @@ export function listDeploymentRuns(
     })
     .from(deploymentRuns)
     .leftJoin(deploymentJobs, eq(deploymentJobs.runId, deploymentRuns.id))
-    .where(visibleAsset(db, 'certificate', deploymentRuns.certificateId, viewer))
+    .where(
+      and(
+        visibleAsset(db, 'certificate', deploymentRuns.certificateId, viewer),
+        pattern
+          ? or(
+              ilike(deploymentRuns.slug, pattern),
+              ilike(deploymentRuns.certificateName, pattern),
+              sql`array_to_string(${deploymentRuns.certificateSans}, ' ') ilike ${pattern}`,
+            )
+          : undefined,
+      ),
+    )
     .groupBy(deploymentRuns.id)
+    .having(
+      filter.status === 'active'
+        ? sql`${running} > 0`
+        : filter.status === 'deployed'
+          ? sql`${running} = 0 and ${targets} > 0 and ${deployed} = ${targets}`
+          : filter.status === 'attention'
+            ? sql`${running} = 0 and ${deployed} < ${targets}`
+            : undefined,
+    )
     .orderBy(runOrder, desc(deploymentRuns.id))
     .offset(offset)
     .limit(limit);

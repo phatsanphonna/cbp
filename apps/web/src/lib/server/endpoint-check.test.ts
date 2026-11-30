@@ -1,0 +1,62 @@
+import { expect, test } from 'bun:test';
+import { createServer as createNetServer, type AddressInfo } from 'node:net';
+import { createServer } from 'node:tls';
+import { checkEndpoint } from './endpoint-check.js';
+import { generateSelfSignedCertificate } from './self-signed-certificate.js';
+
+test('reads the served certificate and reports that it is untrusted', async () => {
+  const issued = await generateSelfSignedCertificate(['localhost']);
+  const server = createServer({ cert: issued.metadata.fullchain, key: issued.privateKey });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const result = await checkEndpoint(`127.0.0.1:${port}`);
+    expect('validUntil' in result && result.validUntil.getTime()).toBe(
+      issued.metadata.validUntil.getTime() - (issued.metadata.validUntil.getTime() % 1000),
+    );
+    expect(result.error).toStartWith('Untrusted: ');
+  } finally {
+    server.close();
+  }
+});
+
+test('connects to an IP while presenting the configured server name', async () => {
+  const issued = await generateSelfSignedCertificate(['node.example.com']);
+  const seen: string[] = [];
+  const server = createServer({
+    cert: issued.metadata.fullchain,
+    key: issued.privateKey,
+    // Runs during the handshake, before the client can hang up.
+    SNICallback: (name, done) => {
+      seen.push(name);
+      done(null);
+    },
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  try {
+    const { port } = server.address() as AddressInfo;
+    expect(await checkEndpoint(`127.0.0.1:${port}`, 'node.example.com')).toMatchObject({
+      subject: 'node.example.com',
+    });
+    expect(seen).toEqual(['node.example.com']);
+  } finally {
+    server.close();
+  }
+});
+
+test('reports a generic error for a closed port or a non-TLS service', async () => {
+  const plain = createNetServer((socket) => socket.end('HTTP/1.0 400 Bad Request\r\n\r\n'));
+  await new Promise<void>((done) => plain.listen(0, '127.0.0.1', done));
+  const { port } = plain.address() as AddressInfo;
+  try {
+    expect(await checkEndpoint(`127.0.0.1:${port}`, null, 2000)).toEqual({
+      error: 'Could not connect over TLS',
+    });
+  } finally {
+    plain.close();
+  }
+  await new Promise((done) => setTimeout(done, 50));
+  expect(await checkEndpoint(`127.0.0.1:${port}`, null, 2000)).toEqual({
+    error: 'Could not connect over TLS',
+  });
+});

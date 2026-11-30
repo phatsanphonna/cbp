@@ -21,6 +21,7 @@ export default defineConfig({
     'cbp_alerts',
     'cbp_alert_deliveries',
     'cbp_notification_channels',
+    'cbp_monitored_endpoints',
     'cbp_user_groups',
     'cbp_user_group_members',
     'cbp_user_group_permissions',

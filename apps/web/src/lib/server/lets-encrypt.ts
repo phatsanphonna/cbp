@@ -1,4 +1,9 @@
-import { BETTER_AUTH_SECRET, CBP_LETS_ENCRYPT_EMAIL } from '$app/env/private';
+import {
+  BETTER_AUTH_SECRET,
+  CBP_ACME_DIRECTORY_URL,
+  CBP_ACME_ISSUER,
+  CBP_LETS_ENCRYPT_EMAIL,
+} from '$app/env/private';
 import { createPrivateKey, X509Certificate } from 'node:crypto';
 import { axios, Client, crypto, directory } from 'acme-client';
 import { updateCertificateChain } from '@cbp/database/inventory';
@@ -27,6 +32,9 @@ import {
 } from './self-signed-certificate.js';
 
 const email = CBP_LETS_ENCRYPT_EMAIL?.trim();
+// Test servers (staging, Pebble) set both; the issuer marks which certificates CBP renews.
+const directoryUrl = CBP_ACME_DIRECTORY_URL?.trim() || directory.letsencrypt.production;
+export const acmeIssuer = CBP_ACME_ISSUER?.trim() || "Let's Encrypt";
 export const renewalAvailable = Boolean(email && (BETTER_AUTH_SECRET?.length ?? 0) >= 32);
 export const selfSignedRenewalAvailable = (BETTER_AUTH_SECRET?.length ?? 0) >= 32;
 export const acmeToken = /^[A-Za-z0-9_-]{22,128}$/;
@@ -57,7 +65,7 @@ export async function issueLetsEncryptCertificate(
 
     axios.defaults.timeout = 15_000;
     const client = new Client({
-      directoryUrl: directory.letsencrypt.production,
+      directoryUrl,
       accountKey: key,
       backoffAttempts: 15,
       backoffMax: 10_000,
@@ -91,7 +99,7 @@ export async function issueLetsEncryptCertificate(
 
     failure = 'Let’s Encrypt returned a certificate with unexpected names, validity, or key.';
     const chain = parseCertificateChain(fullchain);
-    const issuedNames = letsEncryptNames(domain, fullchain);
+    const issuedNames = letsEncryptNames(domain, fullchain, acmeIssuer);
     const now = Date.now();
     if (
       'message' in chain ||
@@ -164,7 +172,7 @@ export async function renewCertificateNow(id: string, privateKeyOverride?: strin
       status: 503,
       message: 'Configure Let’s Encrypt on the server first.',
     };
-  if (!letsEncryptNames(source.domain, source.fullchain))
+  if (!letsEncryptNames(source.domain, source.fullchain, acmeIssuer))
     return {
       ok: false as const,
       status: 400,
@@ -182,13 +190,19 @@ export async function renewCertificateNow(id: string, privateKeyOverride?: strin
 }
 
 async function renewDueLetsEncrypt(db: ReturnType<typeof getDatabase>, certificateId?: string) {
-  const certificate = await claimRenewal(db, 'letsencrypt', certificateId, Boolean(certificateId));
+  const certificate = await claimRenewal(
+    db,
+    'letsencrypt',
+    certificateId,
+    Boolean(certificateId),
+    acmeIssuer,
+  );
   if (!certificate) return false;
 
   let failure =
     'This certificate needs a Let’s Encrypt fullchain with only non-wildcard DNS names.';
   try {
-    const names = letsEncryptNames(certificate.domain, certificate.fullchain);
+    const names = letsEncryptNames(certificate.domain, certificate.fullchain, acmeIssuer);
     if (!names) return false;
     const issued = await issueLetsEncryptCertificate(
       db,

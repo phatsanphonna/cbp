@@ -299,6 +299,24 @@ export const alerts = pgTable(
   ],
 );
 
+// External TLS endpoints watched for expiry; certificate fields keep the last successful check.
+// serverName overrides the TLS name, e.g. to check one node of an anycast name by its IP.
+export const monitoredEndpoints = pgTable(
+  'cbp_monitored_endpoints',
+  {
+    id: uuid().defaultRandom().primaryKey(),
+    endpoint: text().notNull(),
+    serverName: text('server_name'),
+    subject: text(),
+    issuer: text(),
+    validUntil: instant('valid_until'),
+    error: text(),
+    checkedAt: instant('checked_at'),
+    createdAt: instant('created_at').notNull().defaultNow(),
+  },
+  (table) => [unique().on(table.endpoint, table.serverName).nullsNotDistinct()],
+);
+
 export const channels = pgTable(
   'cbp_notification_channels',
   {

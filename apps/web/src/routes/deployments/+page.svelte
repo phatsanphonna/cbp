@@ -3,6 +3,7 @@
   import { createColumnHelper, renderSnippet } from '@tanstack/svelte-table';
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { Input } from '#lib/components/ui/input/index.ts';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import DataTable from '#lib/components/svelte/data-table.svelte';
   import type { DataTableFeatures } from '#lib/components/svelte/data-table-features.js';
@@ -13,42 +14,48 @@
   type Run = PageProps['data']['runs'][number];
   const column = createColumnHelper<DataTableFeatures, Run>();
   const columns = column.columns([
-    column.accessor(({ slug, certificateName }) => `${slug} ${certificateName}`, {
+    column.accessor('slug', {
       id: 'deployment',
       header: 'Job ID',
-      filterFn: 'includesString',
       cell: ({ row }) => renderSnippet(deploymentLink, row.original),
+    }),
+    column.accessor('active', {
+      id: 'status',
+      header: 'Status',
+      cell: ({ row }) => renderSnippet(runStatus, row.original),
     }),
     column.accessor('certificateName', {
       header: 'Certificate',
       cell: ({ row }) => renderSnippet(certificateLink, row.original),
     }),
-    column.accessor(({ submittedLabel }) => submittedLabel ?? '—', {
+    column.accessor('submittedAt', {
       id: 'submitted',
       header: 'Submitted',
       cell: ({ row }) => renderSnippet(submitted, row.original),
     }),
-    column.accessor(({ deployed, targets }) => `${deployed} of ${targets}`, {
+    column.accessor('deployed', {
       id: 'hosts',
       header: 'Hosts deployed',
       cell: ({ row }) => renderSnippet(hostCount, row.original),
     }),
-    column.accessor(
-      (run) =>
-        run.active
-          ? 'In progress'
-          : !run.targets
-            ? 'Targets unavailable'
-            : run.deployed === run.targets
-              ? 'Deployed'
-              : 'Needs attention',
-      {
-        id: 'status',
-        header: 'Status',
-        cell: ({ row }) => renderSnippet(runStatus, row.original),
-      },
-    ),
   ]);
+
+  const views = [
+    { status: undefined, label: 'All' },
+    { status: 'active', label: 'In progress' },
+    { status: 'attention', label: 'Needs attention' },
+    { status: 'deployed', label: 'Deployed' },
+  ] as const;
+
+  function href(changes: { status?: string; page?: number }) {
+    const status = 'status' in changes ? changes.status : data.status;
+    const params = new URLSearchParams();
+    if (data.search) params.set('q', data.search);
+    if (status) params.set('status', status);
+    if (changes.page && changes.page > 1) params.set('page', String(changes.page));
+    const query = params.toString();
+    return resolve('/deployments') + (query ? `?${query}` : '');
+  }
 
   watchDeploymentUpdates(() =>
     Math.min(...data.runs.map(({ nextExpiryIn }) => nextExpiryIn ?? Infinity)),
@@ -65,43 +72,56 @@
       <h1 id="deployments-heading" class="font-heading text-xl font-semibold">Deployments</h1>
       <p class="text-xs text-muted-foreground">Review deployment activity and recovery status.</p>
     </div>
+    <Button href={resolve('/certificates')}>Deploy a certificate</Button>
   </header>
 
-  <div class="mt-6">
-    <DataTable
-      caption="Certificate deployment history"
-      {columns}
-      data={data.runs}
-      rowKey={(run) => run.id}
-      rowHeader="deployment"
-      filter={{ column: 'deployment', label: 'Search deployments' }}
-      emptyMessage={data.runs.length
-        ? 'No deployments match your search.'
-        : 'No deployment runs have been recorded yet.'}
-      tableClass="min-w-[56rem]"
+  <nav class="mt-5 flex flex-wrap items-center gap-1" aria-label="Deployment views">
+    {#each views as view (view.label)}
+      <Button
+        href={href({ status: view.status })}
+        variant={data.status === view.status ? 'secondary' : 'ghost'}
+        aria-current={data.status === view.status ? 'page' : undefined}
+        size="sm"
+      >
+        {view.label}
+      </Button>
+    {/each}
+  </nav>
+
+  <form method="GET" role="search" class="mt-4 mb-3">
+    {#if data.status}
+      <input type="hidden" name="status" value={data.status} />
+    {/if}
+    <Input
+      type="search"
+      name="q"
+      value={data.search}
+      aria-label="Search deployments"
+      placeholder="Search by job ID or certificate"
+      class="max-w-72"
     />
-  </div>
+  </form>
+
+  <DataTable
+    caption="Certificate deployment history"
+    {columns}
+    data={data.runs}
+    rowKey={(run) => run.id}
+    rowHeader="deployment"
+    emptyMessage={data.search || data.status
+      ? 'No deployments match these filters.'
+      : 'No deployment runs have been recorded yet. Deploy one from a certificate page.'}
+    tableClass="min-w-[56rem]"
+  />
 
   {#if data.page > 1 || data.hasNext}
     <nav aria-label="Deployment pages" class="mt-4 flex items-center justify-end gap-2">
       {#if data.page > 1}
-        <Button
-          href={`${resolve('/deployments')}?page=${data.page - 1}`}
-          variant="outline"
-          size="sm"
-        >
-          Previous
-        </Button>
+        <Button href={href({ page: data.page - 1 })} variant="outline" size="sm">Previous</Button>
       {/if}
       <span class="px-2 text-xs text-muted-foreground">Page {data.page}</span>
       {#if data.hasNext}
-        <Button
-          href={`${resolve('/deployments')}?page=${data.page + 1}`}
-          variant="outline"
-          size="sm"
-        >
-          Next
-        </Button>
+        <Button href={href({ page: data.page + 1 })} variant="outline" size="sm">Next</Button>
       {/if}
     </nav>
   {/if}
@@ -131,14 +151,25 @@
 
 {#snippet submitted(run: Run)}
   {#if run.submittedAt}
-    <time datetime={run.submittedAt}>{run.submittedLabel}</time>
+    <time datetime={run.submittedAt} title={run.submittedLabel}>{run.submittedAgo}</time>
   {:else}
     <span class="text-muted-foreground">—</span>
   {/if}
 {/snippet}
 
 {#snippet hostCount(run: Run)}
-  <span class="tabular-nums">{run.deployed} of {run.targets}</span>
+  <div class="flex items-center gap-3">
+    <div class="h-1.5 w-20 bg-muted" aria-hidden="true">
+      <div
+        class={[
+          'h-full',
+          run.active ? 'bg-primary' : run.deployed === run.targets ? 'bg-success' : 'bg-destructive',
+        ]}
+        style:width={`${run.targets ? (run.deployed / run.targets) * 100 : 0}%`}
+      ></div>
+    </div>
+    <span class="tabular-nums">{run.deployed} of {run.targets}</span>
+  </div>
 {/snippet}
 
 {#snippet runStatus(run: Run)}
@@ -149,7 +180,7 @@
   {:else if !run.targets}
     <Badge variant="outline">Targets unavailable</Badge>
   {:else if run.deployed === run.targets}
-    <Badge variant="secondary">Deployed</Badge>
+    <Badge variant="success">Deployed</Badge>
   {:else}
     <Badge variant="destructive">Needs attention</Badge>
   {/if}

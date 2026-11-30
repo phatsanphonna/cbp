@@ -2,6 +2,7 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import FormSelect from '#lib/components/svelte/form-select.svelte';
+  import DateFilter from '#lib/components/svelte/date-filter.svelte';
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Field, FieldLabel } from '#lib/components/ui/field/index.ts';
@@ -10,6 +11,8 @@
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
+  let from = $derived(data.filters.from);
+  let to = $derived(data.filters.to);
   type Entry = PageProps['data']['entries'][number];
 
   const actionItems = $derived([
@@ -100,14 +103,8 @@
         value={data.filters.result || 'any'}
       />
     </Field>
-    <Field>
-      <FieldLabel for="audit-from">From</FieldLabel>
-      <Input id="audit-from" name="from" type="date" value={data.filters.from} />
-    </Field>
-    <Field>
-      <FieldLabel for="audit-to">To</FieldLabel>
-      <Input id="audit-to" name="to" type="date" value={data.filters.to} />
-    </Field>
+    <DateFilter id="audit-from" label="From" name="from" max={to} bind:value={from} />
+    <DateFilter id="audit-to" label="To" name="to" min={from} bind:value={to} />
     <div class="flex gap-2">
       <Button type="submit" size="sm">Apply</Button>
       {#if filtered}

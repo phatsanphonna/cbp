@@ -1,4 +1,4 @@
-import { and, eq, gte, isNull, like, notInArray, or, sql } from 'drizzle-orm';
+import { and, eq, gte, isNotNull, isNull, like, notInArray, or, sql } from 'drizzle-orm';
 import { visibleAlert, type Viewer } from './asset-owners.js';
 import type { openDatabase } from './index.js';
 import {
@@ -8,6 +8,7 @@ import {
   channels,
   deployments,
   hosts,
+  monitoredEndpoints,
 } from './inventory-schema.js';
 
 type Database = ReturnType<typeof openDatabase>;
@@ -15,6 +16,16 @@ const day = 24 * 60 * 60 * 1000;
 const certificateRule = 'certificate-expiry:%';
 const hostRule = 'host-no-reply:%';
 const driftRule = 'listener-drift:%';
+const endpointRule = 'endpoint-expiry:%';
+
+function expiryLevel(validUntil: Date, now: Date) {
+  const remaining = validUntil.getTime() - now.getTime();
+  if (remaining <= 0) return { severity: 'Critical', condition: 'has expired' } as const;
+  if (remaining <= 7 * day) return { severity: 'High', condition: 'expires within 7 days' } as const;
+  if (remaining <= 30 * day)
+    return { severity: 'Warning', condition: 'expires within 30 days' } as const;
+  return null;
+}
 
 export type AlertDelivery = {
   alertId: string;
@@ -124,29 +135,37 @@ export async function reconcileAlerts(db: Database, now = new Date()) {
         validUntil: certificates.validUntil,
       })
       .from(certificates)) {
-      const remaining = certificate.validUntil.getTime() - now.getTime();
-      const severity =
-        remaining <= 0
-          ? 'Critical'
-          : remaining <= 7 * day
-            ? 'High'
-            : remaining <= 30 * day
-              ? 'Warning'
-              : null;
-      if (!severity) continue;
-
-      const condition =
-        severity === 'Critical'
-          ? 'has expired'
-          : severity === 'High'
-            ? 'expires within 7 days'
-            : 'expires within 30 days';
+      const expiry = expiryLevel(certificate.validUntil, now);
+      if (!expiry) continue;
       desired.push({
         ruleKey: `certificate-expiry:${certificate.id}`,
         targetId: certificate.id,
-        severity,
-        message: `Certificate for ${certificate.domain} ${condition}.`,
+        severity: expiry.severity,
+        message: `Certificate for ${certificate.domain} ${expiry.condition}.`,
         target: certificate.domain,
+      });
+    }
+
+    for (const endpoint of await tx
+      .select({
+        id: monitoredEndpoints.id,
+        endpoint: monitoredEndpoints.endpoint,
+        serverName: monitoredEndpoints.serverName,
+        validUntil: monitoredEndpoints.validUntil,
+      })
+      .from(monitoredEndpoints)
+      .where(isNotNull(monitoredEndpoints.validUntil))) {
+      const expiry = endpoint.validUntil && expiryLevel(endpoint.validUntil, now);
+      if (!expiry) continue;
+      const target = endpoint.serverName
+        ? `${endpoint.endpoint} (${endpoint.serverName})`
+        : endpoint.endpoint;
+      desired.push({
+        ruleKey: `endpoint-expiry:${endpoint.id}`,
+        targetId: endpoint.id,
+        severity: expiry.severity,
+        message: `Certificate served by ${target} ${expiry.condition}.`,
+        target,
       });
     }
 
@@ -200,6 +219,7 @@ export async function reconcileAlerts(db: Database, now = new Date()) {
             like(alerts.ruleKey, certificateRule),
             like(alerts.ruleKey, hostRule),
             like(alerts.ruleKey, driftRule),
+            like(alerts.ruleKey, endpointRule),
           ),
           activeKeys.length ? notInArray(alerts.ruleKey, activeKeys) : undefined,
         ),

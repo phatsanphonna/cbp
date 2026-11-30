@@ -10,5 +10,5 @@
 </svelte:head>
 
 <main class="flex min-h-svh w-full items-center justify-center px-4">
-  <LoginForm greeting={data.greeting} message={form?.message} />
+  <LoginForm greeting={data.greeting} ldap={data.ldapEnabled} message={form?.message} />
 </main>

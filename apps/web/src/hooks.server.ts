@@ -10,6 +10,7 @@ import { getAuth, isAdminEmail } from '#lib/server/auth.js';
 import { advisoryLock, runLocked } from '#lib/server/background-lock.js';
 import { getDatabase, openLockConnection } from '#lib/server/database.js';
 import { cleanupDeploymentSecrets } from '#lib/server/deployment-secrets.js';
+import { checkMonitoredEndpoints } from '#lib/server/endpoint-check.js';
 import {
   assetViewer,
   canWriteRouteAction,
@@ -87,6 +88,9 @@ export function init() {
     );
     await cleanupDeploymentSecrets().catch(log('Could not clean up Vault deployment secrets'));
   });
+  every('endpoints', 60 * 60_000, () =>
+    checkMonitoredEndpoints(getDatabase()).catch(log('Could not check monitored endpoints')),
+  );
   if (renewalAvailable || selfSignedRenewalAvailable)
     every('renewal', 60_000, () =>
       renewDueCertificate().catch(log('Could not process the certificate renewal queue')),

@@ -13,4 +13,13 @@ export const variables = defineEnvVars({
   CBP_AGENT_CA_FILE: { schema: (value) => value },
   CBP_AGENT_CA_DOWNLOAD_FILE: { schema: (value) => value },
   CBP_LETS_ENCRYPT_EMAIL: { schema: (value) => value },
+  CBP_ACME_DIRECTORY_URL: { schema: (value) => value },
+  CBP_ACME_ISSUER: { schema: (value) => value },
+  CBP_LDAP_URL: { schema: (value) => value },
+  CBP_LDAP_BIND_DN: { schema: (value) => value },
+  CBP_LDAP_BIND_PASSWORD: { schema: (value) => value },
+  CBP_LDAP_BASE_DN: { schema: (value) => value },
+  CBP_LDAP_USER_FILTER: { schema: (value) => value },
+  CBP_LDAP_USERNAME_ATTRIBUTE: { schema: (value) => value },
+  CBP_LDAP_CA_FILE: { schema: (value) => value },
 });
