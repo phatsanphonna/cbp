@@ -17,11 +17,15 @@ export function http01Names(domain: string, sans: string[]) {
     : null;
 }
 
-export function letsEncryptNames(domain: string, fullchain: string | null) {
+export function letsEncryptNames(
+  domain: string,
+  fullchain: string | null,
+  issuer = "Let's Encrypt",
+) {
   if (!fullchain) return null;
   try {
     const leaf = new X509Certificate(fullchain);
-    if (!leaf.issuer.split('\n').includes("O=Let's Encrypt")) return null;
+    if (!leaf.issuer.includes(issuer)) return null;
     const sans = leaf.subjectAltName?.split(', ') ?? [];
     if (sans.some((name) => !name.startsWith('DNS:'))) return null;
     return http01Names(

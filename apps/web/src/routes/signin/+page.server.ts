@@ -4,6 +4,7 @@ import { findAuthUserId } from '@cbp/database/auth-schema';
 import { APIError } from 'better-auth/api';
 import { getAuth } from '#lib/server/auth.js';
 import { getDatabase } from '#lib/server/database.js';
+import { LdapUnavailableError, ldapEnabled, verifyLdapUser } from '#lib/server/ldap.js';
 import {
   allowAccountSignIn,
   allowSignIn,
@@ -25,6 +26,7 @@ const greetings = [
 ];
 
 const transportError = 'Use the trusted HTTPS address to sign in.';
+const incorrect = 'Username, email, or password is incorrect.';
 
 export const load: PageServerLoad = (event) => {
   if (!hasTrustedTransport(event)) error(403, transportError);
@@ -40,7 +42,7 @@ export const load: PageServerLoad = (event) => {
     httpOnly: true,
     sameSite: 'lax',
   });
-  return { greeting: greetings[index] };
+  return { greeting: greetings[index], ldapEnabled };
 };
 
 export const actions: Actions = {
@@ -61,6 +63,7 @@ export const actions: Actions = {
     const { fields } = form;
     const identifier = fields.get('identifier');
     const password = fields.get('password');
+    const directory = ldapEnabled && fields.get('method') === 'ldap';
     if (
       typeof identifier !== 'string' ||
       identifier.length > 254 ||
@@ -84,22 +87,31 @@ export const actions: Actions = {
       const clearAttempts = allowAccountSignIn(accountId, login);
       if (!clearAttempts) return throttled();
       const { api } = getAuth();
-      const { user } = login.includes('@')
-        ? await api.signInEmail({
-            headers: request.headers,
-            body: { email: login, password },
-          })
-        : await api.signInUsername({
-            headers: request.headers,
-            body: { username: login, password },
-          });
+      let user;
+      if (directory) {
+        const profile = await verifyLdapUser(login, password);
+        if (!profile) return fail(400, { message: incorrect });
+        ({ user } = await api.signInLdap({ headers: request.headers, body: profile }));
+      } else {
+        ({ user } = login.includes('@')
+          ? await api.signInEmail({
+              headers: request.headers,
+              body: { email: login, password },
+            })
+          : await api.signInUsername({
+              headers: request.headers,
+              body: { username: login, password },
+            }));
+      }
       clearAttempts();
       locals.auditActor = { id: user.id, name: user.name };
     } catch (error) {
       if (error instanceof APIError && [400, 401, 403].includes(error.statusCode)) {
-        return fail(400, {
-          message: 'Username, email, or password is incorrect.',
-        });
+        return fail(400, { message: incorrect });
+      }
+      if (error instanceof LdapUnavailableError) {
+        console.error('LDAP sign-in failed', error.cause ?? error);
+        return fail(503, { message: 'Directory sign-in is unavailable. Try again later.' });
       }
       if (error instanceof APIError && error.statusCode === 429) {
         return fail(429, {

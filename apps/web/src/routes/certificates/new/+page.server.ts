@@ -16,6 +16,7 @@ import {
   selfSignedKeyContext,
 } from '#lib/server/self-signed-certificate.js';
 import {
+  acmeIssuer,
   issueLetsEncryptCertificate,
   renewalAvailable,
   renewalKeyContext,
@@ -65,7 +66,7 @@ async function issueCertificate({ locals, platform, request }: RequestEvent, fie
   const id = randomUUID();
   issuing = true;
   try {
-    const existing = await findIssuedCertificate(db, names, assetViewer(locals.user));
+    const existing = await findIssuedCertificate(db, names, assetViewer(locals.user), acmeIssuer);
     if (existing) {
       locals.auditTargetId = existing.id;
       redirect(303, resolve('/certificates/[id]', { id: existing.id }));

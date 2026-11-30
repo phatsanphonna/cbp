@@ -60,10 +60,24 @@ services:
       CBP_AGENT_CONTROLLER_ADDRESS: ${CBP_AGENT_CONTROLLER_ADDRESS:?Set the controller address agents can reach}
       CBP_AGENT_CA_FILE: ${CBP_AGENT_CA_FILE:-}
       CBP_AGENT_CA_DOWNLOAD_FILE: ${CBP_AGENT_CA_DOWNLOAD_FILE:+/run/cbp/agent-ca-download.pem}
+      CBP_LDAP_URL: ${CBP_LDAP_URL:-}
+      CBP_LDAP_BIND_DN: ${CBP_LDAP_BIND_DN:-}
+      CBP_LDAP_BIND_PASSWORD: ${CBP_LDAP_BIND_PASSWORD:-}
+      CBP_LDAP_BASE_DN: ${CBP_LDAP_BASE_DN:-}
+      CBP_LDAP_USERNAME_ATTRIBUTE: ${CBP_LDAP_USERNAME_ATTRIBUTE:-}
+      CBP_LDAP_USER_FILTER: ${CBP_LDAP_USER_FILTER:-}
+      CBP_LDAP_CA_FILE: ${CBP_LDAP_CA_FILE:+/run/cbp/ldap-ca.pem}
     volumes:
       - type: bind
         source: ${CBP_AGENT_CA_DOWNLOAD_FILE:-${CBP_CONTROLLER_TLS_CERT:-./controller-fullchain.pem}}
         target: /run/cbp/agent-ca-download.pem
+        read_only: true
+        bind:
+          create_host_path: false
+      # Without CBP_LDAP_CA_FILE this mounts an unused placeholder, like the agent CA above.
+      - type: bind
+        source: ${CBP_LDAP_CA_FILE:-${CBP_CONTROLLER_TLS_CERT:-./controller-fullchain.pem}}
+        target: /run/cbp/ldap-ca.pem
         read_only: true
         bind:
           create_host_path: false

@@ -1,5 +1,6 @@
 <script lang="ts" generics="Row extends RowData">
   import { type ColumnDef, createTable, FlexRender, type RowData } from '@tanstack/svelte-table';
+  import type { Snippet } from 'svelte';
   import { Input } from '#lib/components/ui/input/index.ts';
   import * as Table from '#lib/components/ui/table/index.ts';
   import { type DataTableFeatures, features } from './data-table-features.js';
@@ -13,6 +14,7 @@
     filter,
     emptyMessage = 'No records to display.',
     tableClass = '',
+    toolbar,
   }: {
     caption: string;
     columns: ColumnDef<DataTableFeatures, Row>[];
@@ -22,6 +24,8 @@
     filter?: { column: string; label: string };
     emptyMessage?: string;
     tableClass?: string;
+    // Extra controls shown beside the search box.
+    toolbar?: Snippet;
   } = $props();
 
   const table = createTable({
@@ -40,14 +44,17 @@
 </script>
 
 {#if filter && filterColumn}
-  <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-    <Input
-      type="search"
-      aria-label={filter.label}
-      placeholder={filter.label}
-      class="max-w-64"
-      oninput={(event) => filterColumn?.setFilterValue(event.currentTarget.value.trim())}
-    />
+  <div class="mb-3 flex flex-wrap items-end justify-between gap-3">
+    <div class="flex flex-wrap items-end gap-3">
+      <Input
+        type="search"
+        aria-label={filter.label}
+        placeholder={filter.label}
+        class="w-64"
+        oninput={(event) => filterColumn?.setFilterValue(event.currentTarget.value.trim())}
+      />
+      {@render toolbar?.()}
+    </div>
     <p class="text-xs text-muted-foreground" aria-live="polite">
       {rows.length} of {data.length}
       {data.length === 1 ? 'record' : 'records'}

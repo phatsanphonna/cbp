@@ -15,6 +15,20 @@
       "when": 1796014730851,
       "tag": "0001_deployment_updates_trigger",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796031411261,
+      "tag": "0002_monitored_endpoints",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796031931114,
+      "tag": "0003_monitored_endpoint_server_name",
+      "breakpoints": true
     }
   ]
 }

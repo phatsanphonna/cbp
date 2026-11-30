@@ -31,6 +31,7 @@ import { assetViewer, hasPermission } from '#lib/server/access-control.js';
 import { setOwnersAction } from '#lib/server/asset-owner-action.js';
 import { listAssetOwners, listOwnerOptions } from '@cbp/database/asset-owners';
 import {
+  acmeIssuer,
   renewalAvailable,
   renewCertificateNow,
   selfSignedRenewalAvailable,
@@ -52,11 +53,11 @@ export const load = async (event: ServerLoadEvent<{ id: string }>) => {
   const certificate = await findCertificate(database, params.id, viewer);
   if (!certificate) error(404, 'Certificate not found');
   const selfSigned = certificate.issuer === selfSignedIssuer;
-  const letsEncrypt = certificate.issuer.includes("Let's Encrypt");
+  const letsEncrypt = certificate.issuer.includes(acmeIssuer);
   const renewalNames = selfSigned
     ? selfSignedCertificateNames(certificate.domain, certificate.fullchain)
     : letsEncrypt
-      ? letsEncryptNames(certificate.domain, certificate.fullchain)
+      ? letsEncryptNames(certificate.domain, certificate.fullchain, acmeIssuer)
       : null;
   const renewalAvailableForCertificate = selfSigned ? selfSignedRenewalAvailable : renewalAvailable;
   const nextRenewal = certificate.autoRenew
@@ -208,8 +209,8 @@ async function changeRenewal(event: RequestEvent, enabled: boolean) {
       });
     const eligible = selfSigned
       ? source.hasRenewalKey && Boolean(selfSignedCertificateNames(source.domain, source.fullchain))
-      : source.issuer.includes("Let's Encrypt") &&
-        Boolean(letsEncryptNames(source.domain, source.fullchain));
+      : source.issuer.includes(acmeIssuer) &&
+        Boolean(letsEncryptNames(source.domain, source.fullchain, acmeIssuer));
     if (!eligible || !source.fingerprint)
       return fail(400, {
         renewalError: selfSigned

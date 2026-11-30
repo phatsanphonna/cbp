@@ -133,6 +133,22 @@ For an existing local database, run `bun --filter @cbp/database db:setup-control
 
 Emails in `CBP_ADMIN_EMAILS` remain full-access administrators. The **Sudo** permission also grants full administrator access and can be assigned directly to a user or through a group. Users with permission management access can assign individual permissions under **Users**; group permissions are managed under **Groups** and combine with direct user permissions. Existing deployments apply the access-control tables and role grants when `db:setup-controller` runs.
 
+### LDAP and Active Directory sign-in
+
+Set `CBP_LDAP_URL` to let directory users sign in with their directory password. CBP searches with a read-only service account, then binds as the user to check the password. It never stores directory passwords.
+
+| Variable | Example | Notes |
+| --- | --- | --- |
+| `CBP_LDAP_URL` | `ldaps://dc1.corp.local:636` | `ldap://` URLs are always upgraded with StartTLS. |
+| `CBP_LDAP_BIND_DN` | `CN=svc-cbp,OU=Service,DC=corp,DC=local` | Read-only service account. |
+| `CBP_LDAP_BIND_PASSWORD` | | |
+| `CBP_LDAP_BASE_DN` | `DC=corp,DC=local` | Where to search for users. |
+| `CBP_LDAP_USERNAME_ATTRIBUTE` | `sAMAccountName` (default) | Use `uid` for OpenLDAP. |
+| `CBP_LDAP_USER_FILTER` | `(&(sAMAccountName={username})(memberOf=CN=PKI-Users,OU=Groups,DC=corp,DC=local))` | Defaults to `(<username attribute>={username})`. Limit sign-in to one group here. |
+| `CBP_LDAP_CA_FILE` | `/run/cbp/ldap-ca.pem` | Your internal CA, if the directory certificate is not publicly trusted. |
+
+A directory user gets a CBP account on first sign-in. It starts with no permissions, so add it to a group under **Groups**. Signed-in users can see assets that have no access list, so use `CBP_LDAP_USER_FILTER` to choose who can sign in at all. Emails in `CBP_ADMIN_EMAILS` are administrators whether the account is local or from the directory. The sign-in page then shows a **Directory (LDAP)** tab, selected by default, and a **Local account** tab. Keep one local administrator for when the directory is unreachable. CBP never links a directory login to a local account with the same username or email. To let users sign in with their email address, include it in the filter, for example `(|(sAMAccountName={username})(mail={username}))`. Directory users change their password in the directory, not in CBP.
+
 ### Asset access
 
 Certificates, hosts, and Ansible credentials have an **Access** list of users and groups, plus an **Everyone can see this** switch. With the switch on, every signed-in user can see the asset. With it off, only listed users, members of listed groups, and administrators (`CBP_ADMIN_EMAILS` or **Sudo**) can see it. Everyone else gets a 404 on its page, and it is left out of lists, the overview, alerts, and deployment history. Deployments, runs, and alerts follow the certificate or host they belong to. Assets created before the switch existed that have an empty list stay visible to everyone.
@@ -146,6 +162,8 @@ The access list only limits access to these assets. Notification channels and th
 ## Let’s Encrypt renewals
 
 Set `CBP_LETS_ENCRYPT_EMAIL` in `.env` for Compose or `.env.local` for local development. By setting it, you agree to the [Let’s Encrypt Subscriber Agreement](https://letsencrypt.org/repository/). Existing installations need the database setup command above.
+
+To test against a non-production ACME server, set `CBP_ACME_DIRECTORY_URL` (for example `https://acme-staging-v02.api.letsencrypt.org/directory`, or `https://localhost:14000/dir` for Pebble). If that server's issuer name does not contain `Let's Encrypt`, also set `CBP_ACME_ISSUER` to a part of it (for example `Pebble`), because CBP only renews certificates whose issuer contains this value. Leave both unset in production.
 
 In **Certificates → Register certificate**, choose **Create with Let’s Encrypt** and enter one DNS hostname per line. CBP registers the certificate and enables automatic renewal after issuance. For an existing Let’s Encrypt certificate, open its certificate page to enable renewal or renew it immediately.
 

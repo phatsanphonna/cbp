@@ -1,5 +1,28 @@
 import { expect, test } from 'bun:test';
-import { http01Names, readIssuanceNames } from './renewal-names.js';
+import { SubjectAlternativeNameExtension, X509CertificateGenerator } from '@peculiar/x509';
+import { http01Names, letsEncryptNames, readIssuanceNames } from './renewal-names.js';
+
+test('ACME renewal only accepts certificates from the configured issuer', async () => {
+  const issuedBy = async (name: string) => {
+    const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+      'sign',
+      'verify',
+    ]);
+    const certificate = await X509CertificateGenerator.createSelfSigned({
+      name,
+      keys,
+      signingAlgorithm: { name: 'ECDSA', hash: 'SHA-256' },
+      extensions: [new SubjectAlternativeNameExtension([{ type: 'dns', value: 'example.com' }])],
+    });
+    return certificate.toString('pem');
+  };
+  const production = await issuedBy("C=US, O=Let's Encrypt, CN=E6");
+  const pebble = await issuedBy('CN=Pebble Intermediate CA 1a2b3c');
+
+  expect(letsEncryptNames('example.com', production)).toEqual(['example.com']);
+  expect(letsEncryptNames('example.com', pebble)).toBeNull();
+  expect(letsEncryptNames('example.com', pebble, 'Pebble')).toEqual(['example.com']);
+});
 
 test('HTTP-01 preserves every DNS name in a multi-name certificate', () => {
   expect(http01Names('WWW.example.com', ['api.example.com', 'www.example.com'])).toEqual([

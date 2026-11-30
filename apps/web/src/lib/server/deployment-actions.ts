@@ -153,7 +153,7 @@ export async function removeDeploymentAction(
   return { removeDeploymentMessage: 'Endpoint deleted.' };
 }
 
-function parseEndpoint(fields: FormData, fallback = '') {
+export function parseEndpoint(fields: FormData, fallback = '') {
   const value = fields.get('endpointHost');
   const port = fields.get('port');
   if (

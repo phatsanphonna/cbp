@@ -1,7 +1,17 @@
 import { auditResults, type AuditFilters, type AuditTargetIds } from '@cbp/database/audit';
+import { parseDate } from '@internationalized/date';
 
 const uuidPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+
+function calendarDay(value: string) {
+  if (!datePattern.test(value)) return '';
+  try {
+    return parseDate(value).toString() === value ? value : '';
+  } catch {
+    return '';
+  }
+}
 
 /** Midnight of a `YYYY-MM-DD` day in `timeZone`, or undefined for invalid input. */
 function zonedMidnight(day: string, timeZone: string, addDays = 0) {
@@ -50,8 +60,8 @@ export function parseAuditFilters(params: URLSearchParams, timeZone = 'Asia/Bang
     actor: text('actor'),
     action: text('action'),
     result: (auditResults as readonly string[]).includes(result) ? result : '',
-    from: datePattern.test(text('from')) ? text('from') : '',
-    to: datePattern.test(text('to')) ? text('to') : '',
+    from: calendarDay(text('from')),
+    to: calendarDay(text('to')),
   };
   const filters: AuditFilters = {
     actor: values.actor || undefined,

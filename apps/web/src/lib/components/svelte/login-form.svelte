@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { enhance } from '$app/forms';
   import { notifyFormResult } from './form-feedback.js';
   import { toast } from 'svelte-sonner';
@@ -6,10 +7,16 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Field, FieldGroup, FieldLabel } from '#lib/components/ui/field/index.ts';
   import { Input } from '#lib/components/ui/input/index.ts';
+  import * as Tabs from '#lib/components/ui/tabs/index.ts';
 
-  let { greeting, message }: { greeting: { lang: string; text: string }; message?: string } =
-    $props();
+  let {
+    greeting,
+    ldap = false,
+    message,
+  }: { greeting: { lang: string; text: string }; ldap?: boolean; message?: string } = $props();
   const id = $props.id();
+  // Directory accounts are the common case once LDAP is configured.
+  let method = $state(untrack(() => (ldap ? 'ldap' : 'local')));
 </script>
 
 <Card.Root class="mx-auto w-full max-w-sm">
@@ -18,7 +25,11 @@
     <Card.Title class="text-left font-sans text-2xl" lang={greeting.lang} dir="auto">
       {greeting.text}
     </Card.Title>
-    <Card.Description>Enter your username or email and password.</Card.Description>
+    <Card.Description>
+      {method === 'ldap'
+        ? 'Enter your directory username and password.'
+        : 'Enter your username or email and password.'}
+    </Card.Description>
   </Card.Header>
   <Card.Content>
     <form
@@ -31,8 +42,19 @@
         }}
     >
       <FieldGroup>
+        {#if ldap}
+          <Tabs.Root bind:value={method}>
+            <Tabs.List class="w-full" aria-label="Sign-in method">
+              <Tabs.Trigger value="ldap">Directory (LDAP)</Tabs.Trigger>
+              <Tabs.Trigger value="local">Local account</Tabs.Trigger>
+            </Tabs.List>
+          </Tabs.Root>
+          <input type="hidden" name="method" value={method} />
+        {/if}
         <Field>
-          <FieldLabel for="identifier-{id}" required>Username or email</FieldLabel>
+          <FieldLabel for="identifier-{id}" required>
+            {method === 'ldap' ? 'Username' : 'Username or email'}
+          </FieldLabel>
           <Input
             id="identifier-{id}"
             name="identifier"

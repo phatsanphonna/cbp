@@ -76,6 +76,9 @@ try {
       await tx.execute(sql`grant select, insert, update on public.cbp_alerts to cbp_web`);
       await tx.execute(sql`grant select, insert, update on public.cbp_alert_deliveries to cbp_web`);
       await tx.execute(sql`grant delete on public.cbp_notification_channels to cbp_web`);
+      await tx.execute(
+        sql`grant select, insert, update, delete on public.cbp_monitored_endpoints to cbp_web`,
+      );
     });
   }
 } finally {

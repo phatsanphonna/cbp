@@ -8,6 +8,9 @@ import { assetViewer, hasPermission } from '#lib/server/access-control.js';
 
 export const load: PageServerLoad = async ({ url, cookies, locals }) => {
   const format = dateFormatter(cookies.get('cbp-time-zone'));
+  const calendarDate = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: format.resolvedOptions().timeZone,
+  });
   const openOnly = url.searchParams.get('status') === 'open';
   return {
     openOnly,
@@ -18,6 +21,7 @@ export const load: PageServerLoad = async ({ url, cookies, locals }) => {
         severity,
         message,
         target,
+        detectedDate: calendarDate.format(detectedAt),
         detected: format.format(detectedAt),
         status: resolvedAt ? 'Resolved' : clearedAt ? 'Cleared' : 'Open',
       }),

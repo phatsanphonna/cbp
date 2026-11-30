@@ -17,6 +17,7 @@ import type { openDatabase } from './index.js';
 import { acmeAccounts, acmeChallenges, certificates } from './inventory-schema.js';
 
 type Database = ReturnType<typeof openDatabase>;
+const issuerPattern = (issuer: string) => '%' + issuer.replace(/[\\%_]/g, '\\$&') + '%';
 const renewalAt = sql`greatest(
   ${certificates.validFrom} + (${certificates.validUntil} - ${certificates.validFrom}) * (2.0 / 3.0),
   ${certificates.renewalRetryAt}
@@ -34,14 +35,19 @@ const source = {
   validUntil: certificates.validUntil,
 };
 
-export async function findIssuedCertificate(db: Database, names: string[], viewer?: Viewer) {
+export async function findIssuedCertificate(
+  db: Database,
+  names: string[],
+  viewer?: Viewer,
+  acmeIssuer = "Let's Encrypt",
+) {
   const [row] = await db
     .select({ id: certificates.id })
     .from(certificates)
     .where(
       and(
         isNotNull(certificates.renewalKey),
-        ilike(certificates.issuer, "%Let's Encrypt%"),
+        ilike(certificates.issuer, issuerPattern(acmeIssuer)),
         gt(certificates.validUntil, new Date()),
         arrayContains(certificates.sans, names),
         arrayContained(certificates.sans, names),
@@ -110,10 +116,11 @@ export async function claimRenewal(
   issuer: 'letsencrypt' | 'self-signed' = 'letsencrypt',
   certificateId?: string,
   force = false,
+  acmeIssuer = "Let's Encrypt",
 ) {
   const retryAt = new Date(Date.now() + 60 * 60_000);
-  const issuerPattern =
-    issuer === 'letsencrypt' ? "%Let's Encrypt%" : '%CN=Self-signed certificate%';
+  const pattern =
+    issuer === 'letsencrypt' ? issuerPattern(acmeIssuer) : '%CN=Self-signed certificate%';
   const renewalCandidate = db
     .select({ id: certificates.id })
     .from(certificates)
@@ -121,7 +128,7 @@ export async function claimRenewal(
       and(
         force ? undefined : certificates.autoRenew,
         certificateId ? eq(certificates.id, certificateId) : undefined,
-        ilike(certificates.issuer, issuerPattern),
+        ilike(certificates.issuer, pattern),
         issuer === 'self-signed' && !force ? isNotNull(certificates.renewalKey) : undefined,
         force
           ? or(

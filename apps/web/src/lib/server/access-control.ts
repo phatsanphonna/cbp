@@ -7,7 +7,7 @@ export const accessPermissions = [
   {
     key: 'alerts.manage',
     label: 'Manage alerts',
-    description: 'Clear alerts and configure notification channels.',
+    description: 'Clear alerts, configure notification channels, and manage monitored endpoints.',
   },
   {
     key: 'certificates.manage',
@@ -155,7 +155,7 @@ export function requiredWritePermission(
   }
   if (route === '/certificates/[id]/deploy') return 'deployments.manage';
   if (route === '/deployments/[id]') return 'deployments.manage';
-  if (['/alerts', '/alerts/channels'].includes(route)) return 'alerts.manage';
+  if (['/alerts', '/alerts/channels', '/endpoints'].includes(route)) return 'alerts.manage';
   if (route === '/ansible-credentials') return 'credentials.manage';
   if (['/api/agent-ca', '/api/agent-download/[arch]'].includes(route)) return 'agents.manage';
 }

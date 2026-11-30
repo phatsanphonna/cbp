@@ -9,6 +9,7 @@
     LogIn,
     LogOut,
     Network,
+    Radar,
     Send,
     Server,
     ShieldCheck,
@@ -53,6 +54,7 @@
       label: 'Monitoring',
       items: [
         { label: 'Alerts', route: '/alerts', icon: Bell },
+        { label: 'Endpoints', route: '/endpoints', icon: Radar },
         { label: 'Audit log', route: '/audit', icon: History },
       ],
     },

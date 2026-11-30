@@ -22,10 +22,11 @@ describe('parseAuditFilters', () => {
   });
 
   test('drops "any", unknown results, malformed dates and bad zones', () => {
-    const { filters } = parseAuditFilters(
-      new URLSearchParams('action=any&result=drop table&from=yesterday&to=2026-13-45'),
+    const { filters, values } = parseAuditFilters(
+      new URLSearchParams('action=any&result=drop table&from=2026-02-30&to=2026-13-45'),
       'Not/AZone',
     );
+    expect([values.from, values.to]).toEqual(['', '']);
     expect(filters).toEqual({
       actor: undefined,
       action: undefined,

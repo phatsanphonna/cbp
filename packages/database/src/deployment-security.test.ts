@@ -6,6 +6,7 @@ import {
   claimDeployment,
   expireDeploymentJobs,
   finishDeployment,
+  listDeploymentRuns,
   queueDeployments,
 } from './deployment-jobs.js';
 import { revokeHostAgent } from './host-agents.js';
@@ -230,6 +231,56 @@ test.skipIf(!databaseURL)('a host with a running deployment cannot be removed', 
     expect(await removeHost(db, hostId)).toBe('busy');
     await db.update(deploymentJobs).set({ status: 'Deployed' }).where(eq(deploymentJobs.id, jobId));
     expect(await removeHost(db, hostId)).toBe('removed');
+  } finally {
+    try {
+      await db.delete(certificates).where(eq(certificates.id, certificateId));
+      await db.delete(hosts).where(eq(hosts.id, hostId));
+    } finally {
+      await db.$client.close();
+    }
+  }
+});
+
+test.skipIf(!databaseURL)('deployment runs filter by search text and status', async () => {
+  const db = openDatabase(databaseURL);
+  const hostId = randomUUID();
+  const certificateId = randomUUID();
+  const endpoint = `${hostId}.example.test:443`;
+  const slugs = { active: `${hostId}-a`, deployed: `${hostId}-d`, failed: `${hostId}-f` };
+  try {
+    await db.insert(hosts).values({ id: hostId, name: endpoint, agentManaged: true });
+    await db.insert(certificates).values({
+      id: certificateId,
+      domain: endpoint,
+      issuer: 'test',
+      serial: certificateId,
+      validFrom: new Date(0),
+      validUntil: new Date('2099-01-01'),
+    });
+    const runs = await db
+      .insert(deploymentRuns)
+      .values(
+        Object.values(slugs).map((slug) => ({ slug, certificateId, certificateName: endpoint })),
+      )
+      .returning({ id: deploymentRuns.id, slug: deploymentRuns.slug });
+    const runId = (slug: string) => runs.find((run) => run.slug === slug)!.id;
+    const job = { hostId, endpoint, engine: 'Nginx', fullchain: 'chain' } as const;
+    const later = new Date(Date.now() + 600_000);
+    await db.insert(deploymentJobs).values([
+      { ...job, id: randomUUID(), runId: runId(slugs.active), status: 'Running', expiresAt: later },
+      { ...job, id: randomUUID(), runId: runId(slugs.deployed), status: 'Deployed', expiresAt: later },
+      { ...job, id: randomUUID(), runId: runId(slugs.deployed), status: 'Deployed', expiresAt: later },
+      { ...job, id: randomUUID(), runId: runId(slugs.failed), status: 'Deployed', expiresAt: later },
+      { ...job, id: randomUUID(), runId: runId(slugs.failed), status: 'Failed', expiresAt: later },
+    ]);
+    const list = async (filter: Parameters<typeof listDeploymentRuns>[4]) =>
+      (await listDeploymentRuns(db, 0, 10, undefined, filter)).map(({ slug }) => slug).sort();
+    expect(await list({ search: hostId })).toEqual(Object.values(slugs).sort());
+    expect(await list({ search: `${hostId}-d` })).toEqual([slugs.deployed]);
+    expect(await list({ search: `${hostId}_%` })).toEqual([]);
+    expect(await list({ search: hostId, status: 'active' })).toEqual([slugs.active]);
+    expect(await list({ search: hostId, status: 'deployed' })).toEqual([slugs.deployed]);
+    expect(await list({ search: hostId, status: 'attention' })).toEqual([slugs.failed]);
   } finally {
     try {
       await db.delete(certificates).where(eq(certificates.id, certificateId));

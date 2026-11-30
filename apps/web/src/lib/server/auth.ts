@@ -5,6 +5,7 @@ import { betterAuth } from 'better-auth';
 import { sveltekitCookies } from 'better-auth/svelte-kit';
 import { authOptions } from './auth-options.js';
 import { getDatabase } from './database.js';
+import { ldapSession } from './ldap.js';
 
 const adminEmails = new Set(
   (CBP_ADMIN_EMAILS ?? '')
@@ -21,7 +22,7 @@ function createAuth() {
   const { options } = authOptions(true, { BETTER_AUTH_SECRET, BETTER_AUTH_URL }, getDatabase());
   return betterAuth({
     ...options,
-    plugins: [...options.plugins, sveltekitCookies(getRequestEvent)],
+    plugins: [...options.plugins, ldapSession(), sveltekitCookies(getRequestEvent)],
   });
 }
 

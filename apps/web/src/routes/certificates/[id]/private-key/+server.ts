@@ -6,7 +6,7 @@ import { hasPermission } from '#lib/server/access-control.js';
 import { hasTrustedTransport } from '#lib/server/trusted-transport.js';
 import { readSavedCredential, savedCredentialsAvailable } from '#lib/server/deployment-secrets.js';
 import { readDeploymentKey } from '#lib/server/deployment-key.js';
-import { renewalKeyContext } from '#lib/server/lets-encrypt.js';
+import { acmeIssuer, renewalKeyContext } from '#lib/server/lets-encrypt.js';
 import { selfSignedIssuer, selfSignedKeyContext } from '#lib/server/self-signed-certificate.js';
 import type { RequestHandler } from './$types';
 
@@ -35,7 +35,7 @@ export const GET: RequestHandler = async (event) => {
   const context =
     certificate.issuer === selfSignedIssuer
       ? selfSignedKeyContext(certificate.id)
-      : certificate.issuer.includes("Let's Encrypt")
+      : certificate.issuer.includes(acmeIssuer)
         ? renewalKeyContext(certificate.id)
         : null;
   const privateKey = encryptedKey && context ? decryptSecret(encryptedKey, context) : null;

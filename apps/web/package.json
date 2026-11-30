@@ -20,7 +20,9 @@
     "@sveltejs/adapter-bun": "^1.0.2",
     "acme-client": "^5.4.0",
     "better-auth": "^1.6.0",
-    "node-vault": "^0.13.0"
+    "ldapts": "^9.3.6",
+    "node-vault": "^0.13.0",
+    "zod": "^4.5.4"
   },
   "devDependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
