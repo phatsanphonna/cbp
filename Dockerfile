@@ -4,7 +4,10 @@ COPY go.work go.work.sum ./
 COPY apps/agent/go.mod apps/agent/go.mod
 COPY apps/controller/ apps/controller/
 COPY packages/agent-rpc/ packages/agent-rpc/
-RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -o /out/cbp-controller ./apps/controller
+# Cache mounts keep Go's build and module caches between builds, so rebuilds only
+# recompile changed packages. Clear them with: docker builder prune --filter type=exec.cachemount
+RUN --mount=type=cache,target=/root/.cache/go-build --mount=type=cache,target=/go/pkg/mod \
+    CGO_ENABLED=0 go build -mod=readonly -trimpath -o /out/cbp-controller ./apps/controller
 
 FROM debian:bookworm-slim AS controller
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates iputils-ping \
@@ -36,7 +39,8 @@ COPY go.work go.work.sum ./
 COPY apps/agent/ apps/agent/
 COPY apps/controller/go.mod apps/controller/go.mod
 COPY packages/agent-rpc/ packages/agent-rpc/
-RUN for arch in amd64 arm64; do \
+RUN --mount=type=cache,target=/root/.cache/go-build --mount=type=cache,target=/go/pkg/mod \
+    for arch in amd64 arm64; do \
       CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -trimpath -o "/out/cbp-agent-linux-$arch" ./apps/agent || exit 1; \
     done
 

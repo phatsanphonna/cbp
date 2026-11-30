@@ -7,7 +7,7 @@ const lifetimeMs = 10 * 60_000;
 const secrets = new Map<string, { value: string; expiresAt: number }>();
 const idPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
-// node-vault otherwise sends localhost requests through inherited proxy settings.
+// node-vault otherwise sends local Vault requests through inherited proxy settings.
 const directRequest = {
   defaults:
     () =>
@@ -65,23 +65,20 @@ function vault() {
   if (!CBP_VAULT_ADDR && !CBP_VAULT_TOKEN) return null;
   if (!CBP_VAULT_ADDR || !CBP_VAULT_TOKEN) throw new Error('Vault configuration is incomplete');
   const address = new URL(CBP_VAULT_ADDR);
+  // Plain HTTP stays on this host: loopback, or the bundled Compose service on the Docker network.
+  const local = ['127.0.0.1', 'localhost', '[::1]', 'vault'].includes(address.hostname);
   if (
     address.username ||
     address.password ||
-    (address.protocol !== 'https:' &&
-      !(
-        address.protocol === 'http:' &&
-        ['127.0.0.1', 'localhost', '[::1]'].includes(address.hostname)
-      ))
+    (address.protocol !== 'https:' && !(address.protocol === 'http:' && local))
   )
-    throw new Error('Vault requires HTTPS or a loopback HTTP address');
-  const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(address.hostname);
+    throw new Error('Vault requires HTTPS, a loopback HTTP address, or the Compose vault service');
   return createVault({
     endpoint: CBP_VAULT_ADDR,
     token: CBP_VAULT_TOKEN,
     debug: () => {},
     requestOptions: { timeout: 5000 },
-    ...(loopback ? { 'request-promise': directRequest } : {}),
+    ...(local ? { 'request-promise': directRequest } : {}),
   });
 }
 
