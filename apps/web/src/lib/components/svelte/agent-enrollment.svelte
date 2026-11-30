@@ -111,7 +111,7 @@
       <AlertDialog.Root>
         <AlertDialog.Trigger>
           {#snippet child({ props })}
-            <Button {...props} variant="outline">Reset enrollment</Button>
+            <Button {...props} variant="destructive">Reset enrollment</Button>
           {/snippet}
         </AlertDialog.Trigger>
         <AlertDialog.Content>

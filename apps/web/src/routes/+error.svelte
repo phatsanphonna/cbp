@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ChevronLeft } from '@lucide/svelte';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -18,5 +19,5 @@
     {page.status}
     {message}
   </h1>
-  <Button href={resolve('/')} variant="outline" size="sm">Back to overview</Button>
+  <Button href={resolve('/')} variant="link"><ChevronLeft data-icon="inline-start" aria-hidden="true" /> Back to overview</Button>
 </section>

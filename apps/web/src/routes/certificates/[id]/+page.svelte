@@ -5,7 +5,7 @@
   import { toast } from 'svelte-sonner';
   import { notifyFormResult } from '#lib/components/svelte/form-feedback.js';
   import { resolve } from '$app/paths';
-  import { ChevronDown } from '@lucide/svelte';
+  import { ChevronDown, ChevronLeft } from '@lucide/svelte';
   import AssetOwners from '#lib/components/svelte/asset-owners.svelte';
   import CertificateChainFields from '#lib/components/svelte/certificate-chain-fields.svelte';
   import EditDeploymentEndpointDialog from '#lib/components/svelte/edit-deployment-endpoint-dialog.svelte';
@@ -194,7 +194,7 @@
       </Badge>
     </div>
     <div class="flex flex-wrap gap-2">
-      <Button href={resolve('/certificates')} variant="outline">Back to certificates</Button>
+      <Button href={resolve('/certificates')} variant="link"><ChevronLeft data-icon="inline-start" aria-hidden="true" /> Back to certificates</Button>
       <DropdownMenu.Root>
         <DropdownMenu.Trigger>
           {#snippet child({ props })}
@@ -882,7 +882,7 @@
             }}
         >
           <input type="hidden" name="kind" value="ansible" />
-          <Button type="submit" variant="outline" size="sm">
+          <Button type="submit" variant="destructive" size="sm">
             Delete saved Ansible credentials
           </Button>
         </form>

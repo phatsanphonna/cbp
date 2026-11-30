@@ -25,7 +25,7 @@
       <Button
         {...props}
         type="button"
-        variant="outline"
+        variant="destructive"
         {disabled}
         aria-label={`Delete endpoint ${endpoint}`}
       >

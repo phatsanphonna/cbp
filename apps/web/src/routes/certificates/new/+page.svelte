@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ChevronLeft } from '@lucide/svelte';
   import { enhance } from '$app/forms';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -51,7 +52,7 @@
         Upload a certificate, request one from Let’s Encrypt, or create a self-signed certificate.
       </p>
     </div>
-    <Button href={resolve('/certificates')} variant="outline">Back to certificates</Button>
+    <Button href={resolve('/certificates')} variant="link"><ChevronLeft data-icon="inline-start" aria-hidden="true" /> Back to certificates</Button>
   </header>
 
   <Tabs.Root

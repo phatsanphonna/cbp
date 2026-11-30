@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Download } from '@lucide/svelte';
+  import { Download, ChevronLeft } from '@lucide/svelte';
   import { resolve } from '$app/paths';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as CodeBlock from '#lib/components/ui/code-block/index.ts';
@@ -19,7 +19,7 @@
 <section class="grid max-w-2xl gap-4 px-5 py-6 md:px-8" aria-labelledby="agent-download-heading">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <h1 id="agent-download-heading" class="font-heading text-xl font-semibold">Download Linux agent</h1>
-    <Button href={resolve('/hosts')} variant="outline" size="sm">Back to hosts</Button>
+    <Button href={resolve('/hosts')} variant="link"><ChevronLeft data-icon="inline-start" aria-hidden="true" /> Back to hosts</Button>
   </div>
   {#if selected}
     <p class="text-sm text-muted-foreground">

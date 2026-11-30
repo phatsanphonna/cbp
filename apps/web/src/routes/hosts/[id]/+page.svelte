@@ -6,7 +6,7 @@
   import LinuxIcon from '@icons-pack/svelte-simple-icons/icons/SiLinux';
   import RedHatIcon from '@icons-pack/svelte-simple-icons/icons/SiRedhat';
   import UbuntuIcon from '@icons-pack/svelte-simple-icons/icons/SiUbuntu';
-  import { Info, Monitor } from '@lucide/svelte';
+  import { Info, Monitor, ChevronLeft } from '@lucide/svelte';
   import { enhance } from '$app/forms';
   import { resolve } from '$app/paths';
   import { toast } from 'svelte-sonner';
@@ -107,7 +107,7 @@
       </div>
     </div>
     <div class="flex flex-wrap gap-2">
-      <Button href={resolve('/hosts')} variant="outline">Back to hosts</Button>
+      <Button href={resolve('/hosts')} variant="link"><ChevronLeft data-icon="inline-start" aria-hidden="true" /> Back to hosts</Button>
       {#if data.canManageHosts}
         <AlertDialog.Root>
           <AlertDialog.Trigger>
