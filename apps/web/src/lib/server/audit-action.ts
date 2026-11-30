@@ -60,6 +60,10 @@ const actionLabels: Record<string, Record<string, string>> = {
     restoreChain: 'Restore certificate version',
     remove: 'Remove certificate',
   },
+  '/certificates/[id]/deploy': {
+    dryRun: 'Dry run certificate deployment',
+    deployMixed: 'Deploy certificate',
+  },
   '/certificates/[id]/private-key': {
     default: 'Download certificate private key',
   },

@@ -148,6 +148,8 @@ Administrators can remove other accounts from **Users**. Removal ends that accou
 
 For a test certificate signed by a private CA, configure its trust root with the agent's `deploymentCAFile` setting and include any required intermediates in the uploaded full chain.
 
+On the certificate deployment form, **Dry run** checks the private key and target eligibility. Each updated, polling Agent receives the public chain and verifies it with the same trust roots and server name it uses during installation. The form shows the agent’s verification error or reports an unverified host after 15 seconds. Ansible targets receive server-side validation only. A dry run leaves certificate files and services untouched.
+
 ### Upgrade an existing deployment
 
 Keep your existing `.env`, controller TLS files, and Compose project name. Back up the active PostgreSQL database before updating the checkout or recreating containers:

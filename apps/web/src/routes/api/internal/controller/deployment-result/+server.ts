@@ -1,4 +1,5 @@
-import { finishDeployment } from '@cbp/database/deployment-jobs';
+import { finishDeployment, withDeploymentHost } from '@cbp/database/deployment-jobs';
+import { finishTrustCheck, pendingTrustCheck } from '#lib/server/deployment-trust-check.js';
 import { controllerPost, digest, validAgentToken, validHostId } from '../request.js';
 
 const messages = {
@@ -33,6 +34,11 @@ export const POST = controllerPost(async (db, { hostId, token, jobId, outcome, d
   ) {
     detail = diagnostic;
   }
-  const result = await finishDeployment(db, hostId, digest(token).toString('hex'), jobId, detail);
+  const hash = digest(token).toString('hex');
+  const result = pendingTrustCheck(hostId)?.checkId === jobId
+    ? await withDeploymentHost(db, hostId, { method: 'Agent', hash }, async () =>
+        finishTrustCheck(hostId, jobId, detail) ? 'ok' : 'missing',
+      )
+    : await finishDeployment(db, hostId, hash, jobId, detail);
   return result === 'denied' ? 403 : result === 'missing' ? 404 : 204;
 });

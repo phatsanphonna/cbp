@@ -77,6 +77,18 @@ export const assetOwners = pgTable(
   ],
 );
 
+// One row per asset created since access settings existed; older assets have none.
+export const assetAccess = pgTable(
+  'cbp_asset_access',
+  {
+    assetKind: text('asset_kind', { enum: ['certificate', 'host', 'credential'] }).notNull(),
+    assetId: uuid('asset_id').notNull(),
+    creatorId: text('creator_id').references(() => user.id, { onDelete: 'set null' }),
+    everyone: boolean().notNull().default(false),
+  },
+  (table) => [primaryKey({ columns: [table.assetKind, table.assetId] })],
+);
+
 export const hosts = pgTable('cbp_hosts', {
   id: uuid().defaultRandom().primaryKey(),
   name: text().notNull().unique(),

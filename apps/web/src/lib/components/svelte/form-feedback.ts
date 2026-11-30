@@ -5,10 +5,11 @@ export function notifyFormResult(
   keys: { success?: string; error?: string },
 ) {
   if (result.type !== 'success' && result.type !== 'failure') return;
+  // Failures fall back to `message`, which the permission check in hooks.server.ts sends.
   const value =
-    result.data?.[
-      result.type === 'success' ? (keys.success ?? 'success') : (keys.error ?? 'message')
-    ];
+    result.type === 'success'
+      ? result.data?.[keys.success ?? 'success']
+      : (result.data?.[keys.error ?? 'message'] ?? result.data?.message);
   if (typeof value !== 'string') return;
   if (result.type === 'success') toast.success(value);
   else toast.error(value);

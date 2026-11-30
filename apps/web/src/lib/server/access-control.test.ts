@@ -4,7 +4,9 @@ import {
   canChangeGroupMembership,
   canChangeSudoGrant,
   keepsOwnerAccess,
+  devaluedMessage,
   requiredWritePermission,
+  writeDeniedMessage,
 } from './access-control.js';
 
 test('admins and sudo bypass ownership; others cannot remove their own access', () => {
@@ -14,11 +16,12 @@ test('admins and sudo bypass ownership; others cannot remove their own access', 
   const viewer = assetViewer(member);
   expect(viewer).toEqual({ userId: 'u1', groupIds: [7] });
 
-  expect(keepsOwnerAccess(viewer, [], [])).toBe(true);
-  expect(keepsOwnerAccess(viewer, ['u1'], [])).toBe(true);
-  expect(keepsOwnerAccess(viewer, ['u2'], [7])).toBe(true);
-  expect(keepsOwnerAccess(viewer, ['u2'], [8])).toBe(false);
-  expect(keepsOwnerAccess(null, ['u2'], [])).toBe(true);
+  expect(keepsOwnerAccess(viewer, [], [], false)).toBe(false);
+  expect(keepsOwnerAccess(viewer, ['u2'], [], true)).toBe(true);
+  expect(keepsOwnerAccess(viewer, ['u1'], [], false)).toBe(true);
+  expect(keepsOwnerAccess(viewer, ['u2'], [7], false)).toBe(true);
+  expect(keepsOwnerAccess(viewer, ['u2'], [8], false)).toBe(false);
+  expect(keepsOwnerAccess(null, ['u2'], [], false)).toBe(true);
 });
 
 test('each write action requires its permission', () => {
@@ -71,4 +74,14 @@ test('only sudo users change sudo or groups above their own permissions', () => 
   expect(canChangeGroupMembership(manager, [{ permissions: ['permissions.manage'] }])).toBe(false);
   expect(canChangeGroupMembership(manager, [])).toBe(true);
   expect(canChangeGroupMembership(sudo, [{ permissions: ['sudo'] }])).toBe(true);
+});
+
+test('blocked writes name the missing permission as a devalue-encoded action failure', () => {
+  expect(writeDeniedMessage('/hosts/[id]', 'resetAgent')).toBe(
+    'This change needs the Manage agents permission.',
+  );
+  expect(writeDeniedMessage('/unlisted', 'default')).toBe('This change needs the Sudo permission.');
+  const [shape, value] = JSON.parse(devaluedMessage('a "quoted" message'));
+  expect(shape).toEqual({ message: 1 });
+  expect(value).toBe('a "quoted" message');
 });

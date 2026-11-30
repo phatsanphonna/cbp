@@ -34,13 +34,13 @@ deploymentServices: [Nginx]`;
     <h1 id="agent-setup" class="font-heading text-xl font-semibold">
       Agent setup
     </h1>
-    <p class="max-w-prose text-sm text-muted-foreground">
+    <p class="text-sm text-muted-foreground">
       Enroll Linux hosts and configure certificate deployment.
     </p>
   </header>
 
   <div
-    class="grid max-w-6xl items-start gap-6 lg:grid-cols-[minmax(0,1fr)_11rem] lg:gap-10"
+    class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_11rem] lg:gap-10"
   >
     <nav
       aria-label="On this page"
@@ -61,7 +61,7 @@ deploymentServices: [Nginx]`;
     </nav>
 
     <article class="grid min-w-0 gap-7 text-sm leading-relaxed lg:col-start-1 lg:row-start-1">
-      <p class="max-w-prose">
+      <p>
         Complete <a
           href={resolve("/docs/controller")}
           class="font-medium underline underline-offset-4">Controller setup</a
@@ -76,18 +76,18 @@ deploymentServices: [Nginx]`;
         <h2 id="agent-heading" class="font-heading text-base font-semibold">
           1. Enroll an agent
         </h2>
-        <p class="max-w-prose">
+        <p>
           Build the binary from the repository root. Use <code
             >GOARCH=arm64</code
           > for an ARM64 host.
         </p>
         <SetupCommands label="Build the Linux agent" command={buildAgent} />
-        <p class="max-w-prose">
+        <p>
           Copy <code>cbp-agent-linux</code> to the Linux host. To install it manually,
           run this command as root from the directory containing the binary.
         </p>
         <SetupCommands label="Install the Linux agent" command={installAgent} />
-        <p class="max-w-prose">
+        <p>
           <a
             href={resolve("/hosts/new")}
             class="font-medium underline underline-offset-4">Register a host</a
@@ -101,7 +101,7 @@ deploymentServices: [Nginx]`;
           <code>cbp-agent register</code> command. It includes the controller address,
           host UUID, and the single-use enrollment code, which expires after 15 minutes.
         </p>
-        <p class="max-w-prose">
+        <p>
           If the command includes a CA installation step, select <strong
             >Download controller CA</strong
           >
@@ -109,7 +109,7 @@ deploymentServices: [Nginx]`;
           step. The command installs it as a root-owned file with mode
           <code>0644</code> and uses an absolute path for the service.
         </p>
-        <p class="max-w-prose">
+        <p>
           After the first successful check-in, the command starts and enables <code
             >cbp-agent.service</code
           >
@@ -126,7 +126,7 @@ deploymentServices: [Nginx]`;
         <h2 id="verify-heading" class="font-heading text-base font-semibold">
           2. Verify the check-in
         </h2>
-        <p class="max-w-prose">
+        <p>
           Look for <code>check-in accepted</code> in the agent log. Refresh the
           host details page to see
           <strong>Last agent check-in</strong>, hostname, operating system, and
@@ -138,7 +138,7 @@ deploymentServices: [Nginx]`;
           <code>cbp-agent --install-service</code> as root with the existing controller,
           host, and credential settings supplied through YAML or command-line flags.
         </p>
-        <p class="max-w-prose">
+        <p>
           Run <code>cbp-agent register</code> with the enrollment code and the
           usual connection flags to enroll and check in once. For an
           IP-registered host, the address seen by the controller must match the
@@ -148,12 +148,12 @@ deploymentServices: [Nginx]`;
           as root before <code>cbp-agent uninstall</code>. Unregister reads the
           managed systemd unit or the default agent YAML.
         </p>
-        <p class="max-w-prose">
+        <p>
           The host details page also shows the agent’s allowed deployment
           services. Each linked Agent endpoint shows its latest TLS listener
           check and the address the agent tested.
         </p>
-        <p class="max-w-prose">
+        <p>
           To revoke an agent or cancel an unused code, select <strong
             >Reset enrollment</strong
           > on the host details page. To enroll a replacement, generate a new code
@@ -173,7 +173,7 @@ deploymentServices: [Nginx]`;
         <h2 id="deploy-heading" class="font-heading text-base font-semibold">
           3. Deploy certificates
         </h2>
-        <p class="max-w-prose">
+        <p>
           Set up the deployment table and configure the controller token in the
           web app environment. Serve CBP over HTTPS. Private keys are kept in
           web process memory only until an agent claims the job, so all requests
@@ -183,7 +183,7 @@ deploymentServices: [Nginx]`;
           label="Web deployment setup"
           command={deploymentSettings}
         />
-        <p class="max-w-prose">
+        <p>
           On each Linux host, configure the agent in <code
             >/etc/cbp/cbp.yaml</code
           >
@@ -196,14 +196,14 @@ deploymentServices: [Nginx]`;
           CA for deployed certificates. Upload the full chain with its intermediates.
         </p>
         <SetupCommands label="Agent YAML configuration" command={agentConfig} />
-        <p class="max-w-prose">
+        <p>
           Set <code>deploymentServices</code> once to the services CBP can
           deploy to on this host. Valid values are
           <code>Apache2</code>, <code>Nginx</code>, and <code>HAProxy</code>,
           with any capitalization. Choose the endpoint and its service in the
           web app. Restart <code>cbp-agent</code> after changing its YAML.
         </p>
-        <p class="max-w-prose">
+        <p>
           The agent verifies TLS on the endpoint’s port over loopback, using the
           endpoint’s hostname for TLS server name. The agent creates a
           root-owned directory under <code>/etc/cbp/tls</code> when it deploys.
@@ -211,7 +211,7 @@ deploymentServices: [Nginx]`;
           <code>/etc/cbp/tls/app.example.com/</code>. For a different port, the
           port is added as a subdirectory.
         </p>
-        <p class="max-w-prose">
+        <p>
           Point Apache2 or Nginx at <code>fullchain.pem</code> and
           <code>privkey.pem</code>
           in that directory. Point HAProxy at <code>haproxy.pem</code>. The
@@ -219,7 +219,7 @@ deploymentServices: [Nginx]`;
           the agent permission to write those files and reload the service with
           <code>systemctl</code>.
         </p>
-        <p class="max-w-prose">
+        <p>
           For a custom listener or file location, add an optional entry under <code
             >deployments</code
           >
@@ -233,7 +233,7 @@ deploymentServices: [Nginx]`;
           CA files, and certificate destinations in directories protected from other
           users' writes.
         </p>
-        <p class="max-w-prose">
+        <p>
           In a certificate’s <strong>Deployments</strong> section, select
           <strong>Link host</strong>, set the deployment method to
           <strong>Agent</strong>, and choose the web service. For an existing

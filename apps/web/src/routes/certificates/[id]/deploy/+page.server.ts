@@ -11,5 +11,6 @@ export const load: PageServerLoad = async (event) => {
 };
 
 export const actions: Actions = {
+  dryRun: (event) => deployCertificateAction(event, event.params.id, null, { dryRun: true }),
   deployMixed: (event) => deployCertificateAction(event, event.params.id, null),
 };

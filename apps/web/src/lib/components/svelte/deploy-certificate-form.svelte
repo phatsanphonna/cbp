@@ -1,7 +1,9 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { enhance } from '$app/forms';
-  import { ChevronDown } from '@lucide/svelte';
+  import { ChevronDown, CircleCheck, CircleX } from '@lucide/svelte';
+  import { Spinner } from '#lib/components/ui/spinner/index.ts';
+  import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import { toast } from 'svelte-sonner';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
@@ -35,6 +37,7 @@
     hasRenewalKey,
     savedCredentials,
     boundCredentials,
+    previewTargets,
   }: {
     certificateId: string;
     agentTargets: Target[];
@@ -44,9 +47,46 @@
     hasRenewalKey: boolean;
     savedCredentials: { available: boolean; key: boolean; ansible: boolean };
     boundCredentials: Record<string, string>;
+    previewTargets?: { endpoint: string; engine: string; method: string; checkId: string | null }[];
   } = $props();
+  // Trust results by check id; a missing entry means the agent is still checking.
+  let trustResults = $state<Record<string, string | null>>({});
+  const previewResults = $derived(
+    previewTargets?.map((target) => ({
+      ...target,
+      checking: !!target.checkId && !(target.checkId in trustResults),
+      trustError: target.checkId ? trustResults[target.checkId] : null,
+    })),
+  );
+
+  let form = $state<HTMLFormElement>();
+  let confirmDeploy = $state(false);
+
+  $effect(() => {
+    const ids =previewTargets?.flatMap(({ checkId }) => checkId ?? []) ?? [];
+    trustResults = {};
+    if (!ids.length) return;
+    const query = new URLSearchParams(ids.map((checkId) => ['id', checkId]));
+    const source = new EventSource(
+      `${resolve('/certificates/[id]/deploy/trust-checks', { id: certificateId })}?${query}`,
+    );
+    let received = 0;
+    source.onmessage = ({ data }) => {
+      const { id: checkId, trustError } = JSON.parse(data);
+      trustResults[checkId] = trustError;
+      if (++received === ids.length) source.close();
+    };
+    source.onerror = () => {
+      source.close();
+      for (const checkId of ids)
+        if (!(checkId in trustResults))
+          trustResults[checkId] = 'Lost connection while checking. Run the dry run again.';
+    };
+    return () => source.close();
+  });
   const id = $props.id();
-  let pending = $state(false);
+  let preview = $state<HTMLElement>();
+  let pending = $state<'dryRun' | 'deploy' | null>(null);
   let hostPickerOpen = $state(false);
   let hostSearch = $state('');
   let selected = $state<string[]>([]);
@@ -99,25 +139,39 @@
     selectedAnsible.some(({ hostId }) => !hostOverrides[hostId] && !boundCredentials[hostId]),
   );
 
+  // Selected targets whose last dry run failed; deploying them asks for confirmation.
+  const failedSelected = $derived(
+    previewResults?.filter(
+      (result) =>
+        result.trustError &&
+        selectedChoices.some(
+          ({ endpoint, method }) => endpoint === result.endpoint && method === result.method,
+        ),
+    ) ?? [],
+  );
+
   function selectTarget(value: string, checked: boolean) {
     selected = checked ? [...selected, value] : selected.filter((item) => item !== value);
   }
 </script>
 
 <form
+  bind:this={form}
   method="POST"
   action="?/deployMixed"
   enctype="multipart/form-data"
-  use:enhance={() => {
-    pending = true;
+  use:enhance={({ action }) => {
+    const dryRun = action.searchParams.has('/dryRun');
+    pending = dryRun ? 'dryRun' : 'deploy';
     return async ({ result, update }) => {
       try {
-        await update();
-        if (result.type === 'redirect') toast.success('Deployment queued.');
+        await update({ reset: !dryRun, invalidateAll: !dryRun });
+        if (dryRun && (result.type === 'success' || result.type === 'failure')) preview?.focus();
+        if (!dryRun && result.type === 'redirect') toast.success('Deployment queued.');
         if (result.type === 'failure' && typeof result.data?.deployError === 'string')
           toast.error(result.data.deployError);
       } finally {
-        pending = false;
+        pending = null;
       }
     };
   }}
@@ -132,7 +186,7 @@
               {...props}
               variant="outline"
               class="h-9 w-full justify-between text-left"
-              disabled={pending}
+              disabled={!!pending}
               aria-label="Search and select deployment targets"
             >
               {#if selectedChoices.length}
@@ -174,7 +228,7 @@
                     id="{id}-{choice.id}"
                     checked={selectedValues.has(choice.value)}
                     onCheckedChange={(checked) => selectTarget(choice.value, checked === true)}
-                    disabled={pending ||
+                    disabled={!!pending ||
                       (selectedHosts.has(choice.hostId) && !selectedValues.has(choice.value))}
                   />
                   <FieldLabel
@@ -429,14 +483,83 @@
         {/if}
       </FieldSet>
     {/if}
+    {#if previewResults}
+      <section bind:this={preview} tabindex="-1" aria-labelledby="{id}-preview">
+        <h2 id="{id}-preview" class="text-sm font-semibold" aria-live="polite">
+          {previewResults.some(({ trustError }) => trustError)
+            ? 'Last dry run needs attention'
+            : previewResults.some(({ checking }) => checking)
+              ? 'Checking trust on agents…'
+              : 'Last dry run passed'}
+        </h2>
+        <p class="text-xs text-muted-foreground">
+          Nothing was saved or queued.
+        </p>
+        <ul class="mt-2 grid gap-1.5 text-sm">
+          {#each previewResults as target}
+            {@const Icon = target.trustError ? CircleX : CircleCheck}
+            <li
+              class={[
+                'flex items-start gap-2 wrap-anywhere',
+                target.checking
+                  ? 'text-muted-foreground'
+                  : target.trustError
+                    ? 'text-destructive'
+                    : 'text-emerald-600 dark:text-emerald-400',
+              ]}
+            >
+              {#if target.checking}
+                <Spinner class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              {:else}
+                <Icon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              {/if}
+              <span>
+                <span class="font-medium">
+                  {target.checking ? 'Checking' : target.trustError ? 'Failed' : 'Passed'}:
+                </span>
+                {target.endpoint} · {target.engine}
+                {#if !target.trustError && target.method !== 'Agent'}
+                  <span class="text-muted-foreground">(host trust not tested)</span>
+                {/if}
+                {#if target.trustError}
+                  <!-- Agent errors arrive as raw log lines; show only the error="…" value. -->
+                  <span class="block text-xs">
+                    {target.trustError.match(/error="([^"]*)"/)?.[1] ?? target.trustError}
+                  </span>
+                {/if}
+              </span>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
     <div
-      class="sticky bottom-0 z-10 -mx-5 mt-2 flex items-center justify-between gap-3 border-t bg-background/95 px-5 py-3 backdrop-blur md:-mx-8 md:px-8"
+      class="sticky bottom-0 z-10 -mx-5 mt-2 flex flex-wrap items-center gap-3 border-t bg-background/95 px-5 py-3 backdrop-blur md:-mx-8 md:px-8"
     >
       <Button href={resolve('/certificates/[id]', { id: certificateId })} variant="outline">
         Cancel
       </Button>
-      <Button type="submit" disabled={pending || !selectedChoices.length}>
-        {pending
+      <Button
+        type="submit"
+        formaction="?/dryRun"
+        variant="outline"
+        class="ml-auto"
+        disabled={!!pending || !selectedChoices.length}
+        aria-busy={pending === 'dryRun'}
+      >
+        {#if pending === 'dryRun'}<Spinner data-icon="inline-start" aria-hidden="true" />{/if}
+        Dry run
+      </Button>
+      <Button
+        type="submit"
+        disabled={!!pending || !selectedChoices.length}
+        onclick={(event) => {
+          if (!failedSelected.length) return;
+          event.preventDefault();
+          confirmDeploy = true;
+        }}
+      >
+        {pending === 'deploy'
           ? 'Queuing…'
           : selectedChoices.length
             ? `Deploy to ${selectedChoices.length} ${selectedChoices.length === 1 ? 'host' : 'hosts'}`
@@ -445,3 +568,32 @@
     </div>
   </FieldGroup>
 </form>
+
+<AlertDialog.Root bind:open={confirmDeploy}>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Deploy despite failed dry run?</AlertDialog.Title>
+      <AlertDialog.Description>
+        The last dry run failed for {failedSelected.length === 1 ? 'this host' : 'these hosts'}.
+        The deployment may not be trusted by clients.
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <ul class="grid gap-1 text-sm text-destructive">
+      {#each failedSelected as target}
+        <li class="wrap-anywhere">{target.endpoint} · {target.engine}</li>
+      {/each}
+    </ul>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+      <Button
+        variant="destructive"
+        onclick={() => {
+          confirmDeploy = false;
+          form?.requestSubmit();
+        }}
+      >
+        Deploy anyway
+      </Button>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>

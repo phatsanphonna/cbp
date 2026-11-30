@@ -47,12 +47,12 @@
 <section class="w-full flex-1 px-5 py-6 md:px-8" aria-labelledby="alert-guide">
   <header class="mb-7 grid gap-1.5">
     <h1 id="alert-guide" class="font-heading text-xl font-semibold">Alert guide</h1>
-    <p class="max-w-prose text-sm text-muted-foreground">
+    <p class="text-sm text-muted-foreground">
       See what triggers a certificate or host alert and how to send it to your team.
     </p>
   </header>
 
-  <div class="grid max-w-6xl items-start gap-6 lg:grid-cols-[minmax(0,1fr)_11rem] lg:gap-10">
+  <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_11rem] lg:gap-10">
     <nav
       aria-label="On this page"
       class="border-y py-3 text-xs lg:sticky lg:top-4 lg:col-start-2 lg:row-start-1 lg:border-y-0 lg:border-s lg:ps-4"
@@ -79,7 +79,7 @@
         class="grid scroll-m-4 gap-3 border-t pt-5"
       >
         <h2 id="alert-rules-heading" class="font-heading text-base font-semibold">1. Alert list</h2>
-        <p class="max-w-prose">These are all the alerts CBP currently generates.</p>
+        <p>These are all the alerts CBP currently generates.</p>
         <div class="border">
           <Table.Root class="whitespace-normal">
             <Table.Caption class="sr-only">Alert triggers and example messages</Table.Caption>
@@ -103,12 +103,12 @@
             </Table.Body>
           </Table.Root>
         </div>
-        <p class="max-w-prose">
+        <p>
           A certificate keeps one open expiry alert as its severity changes. Renewing it beyond the
           30-day window resolves the alert. A host alert resolves after a probe returns a status
           other than no reply.
         </p>
-        <p class="max-w-prose">
+        <p>
           CBP checks alert conditions about once a minute. The bell in the header shows the open
           alert count and links to the open alerts list.
         </p>
@@ -130,7 +130,7 @@
         <h2 id="notification-setup-heading" class="font-heading text-base font-semibold">
           2. Set up notifications
         </h2>
-        <p class="max-w-prose">
+        <p>
           For an existing local database, run this command from the repository root using the
           database owner connection. Docker Compose applies the schema through its database setup
           service.
@@ -139,12 +139,12 @@
           label="Update the local database"
           command="bun --filter @cbp/database db:setup-controller"
         />
-        <p class="max-w-prose">
+        <p>
           As an administrator, open Notification channels and choose a provider. Enter the
           destination and credentials, choose a minimum severity, and save. You can pause edit, or
           remove a channel from the same page.
         </p>
-        <dl class="grid max-w-prose gap-3">
+        <dl class="grid gap-3">
           <div>
             <dt class="font-medium">Slack</dt>
             <dd>
@@ -195,7 +195,7 @@
             </dd>
           </div>
         </dl>
-        <p class="max-w-prose">
+        <p>
           Custom webhooks require a public HTTPS hostname with an IPv4 address. All notification
           providers use the web server’s <code>HTTPS_PROXY</code>
           when configured. Hosts matching <code>NO_PROXY</code> connect directly. For custom webhooks,
@@ -215,39 +215,39 @@
         <h2 id="delivery-heading" class="font-heading text-base font-semibold">
           3. How delivery works
         </h2>
-        <p class="max-w-prose">
+        <p>
           Open a saved channel’s <strong>Actions</strong> menu and select
           <strong>Send test</strong>. This works without an open alert and does not affect delivery
           history.
         </p>
-        <p class="max-w-prose">
+        <p>
           Enabled channels receive open alerts at or above their minimum severity, including alerts
           already open when the channel is enabled. CBP records successful delivery per alert,
           severity, and channel. Failed deliveries are retried about five minutes apart, up to five
           attempts in total while the alert remains eligible.
         </p>
-        <p class="max-w-prose">
+        <p>
           Select one or more certificates when adding or editing a channel to receive expiry alerts
           only for those certificates. Leave the selection empty to receive all matching certificate
           and host alerts. Removing a certificate from inventory leaves the channel scoped to its
           selections until you edit them.
         </p>
-        <p class="max-w-prose">
+        <p>
           From a certificate’s <strong>Actions</strong> menu, open
           <strong>Notification channels</strong>
           to bind an existing channel or start a new one with that certificate selected.
         </p>
-        <p class="max-w-prose">
+        <p>
           Use <strong>Clear</strong> on an open alert to remove it from the open list and stop pending
           notifications. An alert can return if its severity rises or the condition clears and recurs.
         </p>
-        <p class="max-w-prose">
+        <p>
           If a channel says <strong>Setup required</strong>, check the provider credentials and
           destination. If an enabled channel receives nothing, check that an open alert meets its
           severity threshold and that the bot or sender has permission. Look for
           <code>Alert notification failed</code> in the web server logs.
         </p>
-        <p class="max-w-prose">
+        <p>
           Webhook requests carry JSON with <code>event</code> set to
           <code>alert.open</code>
           or <code>alert.test</code>, plus <code>alertId</code>,

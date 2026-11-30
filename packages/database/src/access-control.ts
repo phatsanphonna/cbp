@@ -78,9 +78,14 @@ export async function listAccessUsers(db: Database) {
       .from(userGroupMembers)
       .innerJoin(userGroups, eq(userGroups.id, userGroupMembers.groupId)),
     db
-      .select({ userId: userGroupMembers.userId, permission: userGroupPermissions.permission })
+      .select({
+        userId: userGroupMembers.userId,
+        groupName: userGroups.name,
+        permission: userGroupPermissions.permission,
+      })
       .from(userGroupMembers)
-      .innerJoin(userGroupPermissions, eq(userGroupPermissions.groupId, userGroupMembers.groupId)),
+      .innerJoin(userGroupPermissions, eq(userGroupPermissions.groupId, userGroupMembers.groupId))
+      .innerJoin(userGroups, eq(userGroups.id, userGroupMembers.groupId)),
     db
       .select({ userId: userPermissions.userId, permission: userPermissions.permission })
       .from(userPermissions),
@@ -96,6 +101,9 @@ export async function listAccessUsers(db: Database) {
     directPermissions: directGrants
       .filter((grant) => grant.userId === account.id)
       .map(({ permission }) => permission),
+    groupGrants: groupGrants
+      .filter((grant) => grant.userId === account.id)
+      .map(({ groupName, permission }) => ({ groupName, permission })),
     permissions: [
       ...new Set([
         ...groupGrants

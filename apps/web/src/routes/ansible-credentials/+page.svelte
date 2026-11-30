@@ -40,7 +40,7 @@
     }),
     column.display({
       id: 'owners',
-      header: 'Owners',
+      header: 'Access',
       cell: ({ row }) => renderSnippet(credentialOwners, row.original),
     }),
     column.accessor('createdAt', {
@@ -132,7 +132,7 @@
         ownersOpen = true;
       }}
     >
-      Owners
+      Access
     </Button>
     <Button
       variant="outline"
@@ -245,9 +245,9 @@
 <Dialog.Root bind:open={ownersOpen}>
   <Dialog.Content class="sm:max-w-lg">
     <Dialog.Header>
-      <Dialog.Title>Owners of {ownersProfile?.name}</Dialog.Title>
+      <Dialog.Title>Access to {ownersProfile?.name}</Dialog.Title>
       <Dialog.Description>
-        Only owners, their group members, and administrators can see an owned credential.
+        Choose who can see this credential.
       </Dialog.Description>
     </Dialog.Header>
     {#if ownersProfile}

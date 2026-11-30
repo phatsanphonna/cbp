@@ -17,6 +17,7 @@ import { packAnsibleDeployment, readAnsibleCredentials } from './ansible-deploym
 import { getAnsibleToken, getControllerToken } from './controller-config.js';
 import { getDatabase } from './database.js';
 import { readDeploymentKey } from './deployment-key.js';
+import { startAgentTrust } from './deployment-trust-check.js';
 import { boundAnsibleCredential } from './ansible-credentials.js';
 import { decryptSecret } from './encrypted-secret.js';
 import { renewalKeyContext } from './lets-encrypt.js';
@@ -67,6 +68,7 @@ export async function deployCertificateAction(
   event: Pick<RequestEvent, 'request' | 'setHeaders' | 'locals'> & Connection,
   certificateId: string,
   method: 'Agent' | 'Ansible' | null = 'Agent',
+  { dryRun = false } = {},
 ) {
   const { request, setHeaders, locals } = event;
   setHeaders({ 'cache-control': 'no-store' });
@@ -215,39 +217,47 @@ export async function deployCertificateAction(
   }
   let runId: string;
   let runSlug: string;
-  let secretIds: string[] = [];
+  const secretIds: string[] = [];
   let stage: 'save-key' | 'save-ansible' | 'store-job-secret' | 'queue' = 'save-key';
   try {
-    if (fields.get('saveKey') === 'yes')
-      await saveCredential('certificate', certificateId, key.pem);
-    stage = 'save-ansible';
-    if (fields.get('saveAnsible') === 'yes' && ansible?.credentials)
-      await saveCredential('ansible', certificateId, JSON.stringify(ansible.credentials));
-    stage = 'store-job-secret';
-    const jobs = [];
-    for (const target of targets) {
-      const id = randomUUID();
-      secretIds.push(id);
-      await keepDeploymentSecret(
-        id,
-        target.method === 'Ansible'
-          ? packAnsibleDeployment(
-              key.pem,
-              hostCredentials.get(target.hostId) ??
-                boundCredentials.get(target.hostId)?.credentials ??
-                ansible?.credentials,
-            )
-          : key.pem,
-      );
-      jobs.push({
-        ...target,
-        id,
-      });
+    const jobs = targets.map((target) => ({ ...target, id: randomUUID() }));
+    if (!dryRun) {
+      if (fields.get('saveKey') === 'yes')
+        await saveCredential('certificate', certificateId, key.pem);
+      stage = 'save-ansible';
+      if (fields.get('saveAnsible') === 'yes' && ansible?.credentials)
+        await saveCredential('ansible', certificateId, JSON.stringify(ansible.credentials));
+      stage = 'store-job-secret';
+      for (const { id, method, hostId } of jobs) {
+        secretIds.push(id);
+        await keepDeploymentSecret(
+          id,
+          method === 'Ansible'
+            ? packAnsibleDeployment(
+                key.pem,
+                hostCredentials.get(hostId) ??
+                  boundCredentials.get(hostId)?.credentials ??
+                  ansible?.credentials,
+              )
+            : key.pem,
+        );
+      }
     }
     stage = 'queue';
-    const result = await queueDeployments(database, owner, jobs);
+    const result = await queueDeployments(database, owner, jobs, 'Agent', { dryRun });
+    if (result.status === 'ready') {
+      // Agent trust results stream to the page from deploy/trust-checks as each agent reports.
+      return {
+        previewTargets: targets.map((target) => ({
+          endpoint: target.endpoint,
+          engine: target.engine,
+          method: target.method,
+          checkId: target.method === 'Agent' ? startAgentTrust(locals.user!.id, target) : null,
+        })),
+      };
+    }
     if (result.status !== 'queued')
-      await Promise.allSettled(jobs.map(({ id }) => discardDeploymentSecret(id)));
+      await Promise.allSettled(secretIds.map(discardDeploymentSecret));
     if (result.status === 'busy')
       return reject(409, `The host for ${result.endpoint} already has an active deployment.`);
     if (result.status === 'unenrolled')
@@ -270,10 +280,12 @@ export async function deployCertificateAction(
       response?: { statusCode?: unknown };
     };
     const code = failure?.response?.statusCode ?? failure?.code ?? failure?.cause?.code;
-    console.error('Could not queue certificate deployment', {
+    console.error('Certificate deployment submission failed', {
+      dryRun,
       stage,
       code: typeof code === 'string' || typeof code === 'number' ? code : undefined,
     });
+    if (dryRun) return reject(503, 'Could not check deployment eligibility in the database.');
     const message =
       stage === 'save-key'
         ? 'Could not save the private key in Vault.'

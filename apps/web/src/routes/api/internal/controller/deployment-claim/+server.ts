@@ -1,6 +1,7 @@
 import { claimDeployment, finishDeployment } from '@cbp/database/deployment-jobs';
 import { json } from '@sveltejs/kit';
 import { takeDeploymentSecret } from '#lib/server/deployment-secrets.js';
+import { pendingTrustCheck } from '#lib/server/deployment-trust-check.js';
 import { controllerPost, digest, validAgentToken, validHostId } from '../request.js';
 
 export const POST = controllerPost(async (db, { hostId, token }) => {
@@ -12,7 +13,10 @@ export const POST = controllerPost(async (db, { hostId, token }) => {
     fullchain: row.fullchain,
   }));
   if (job === 'missing' || job === 'denied') return 403;
-  if (!job) return 204;
+  if (!job) {
+    const check = pendingTrustCheck(hostId);
+    return check ? json(check, { headers: { 'cache-control': 'no-store' } }) : 204;
+  }
   const privateKey = await takeDeploymentSecret(job.id).catch(() => null);
   if (!privateKey) {
     await finishDeployment(

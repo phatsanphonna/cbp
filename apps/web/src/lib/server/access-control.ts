@@ -2,7 +2,7 @@ export const accessPermissions = [
   {
     key: 'agents.manage',
     label: 'Manage agents',
-    description: 'Enroll agents and download agent credentials.',
+    description: 'Invite and reset host agents, and download the agent installer and CA.',
   },
   {
     key: 'alerts.manage',
@@ -12,40 +12,54 @@ export const accessPermissions = [
   {
     key: 'certificates.manage',
     label: 'Manage certificates',
-    description: 'Register, update, and remove certificates.',
+    description:
+      'Register, update, and remove certificates, replace their chains, and choose who can see them.',
   },
   {
     key: 'credentials.manage',
     label: 'Manage credentials',
-    description: 'Store and assign Ansible and deployment credentials.',
+    description:
+      'Store, bind, and remove Ansible and saved deployment credentials. Ansible deployments also need Manage deployments.',
   },
   {
     key: 'deployments.manage',
     label: 'Manage deployments',
-    description: 'Start, update, recover, and cancel deployments.',
+    description:
+      'Start, recover, and cancel deployments, link certificates to hosts, and turn auto-deploy on or off.',
   },
   {
     key: 'groups.manage',
     label: 'Manage groups',
-    description: 'Create groups and assign users to them.',
+    description:
+      'Create, rename, and remove groups and change their members. Without Sudo, only for groups whose permissions you already hold.',
   },
   {
     key: 'hosts.manage',
     label: 'Manage hosts',
-    description: 'Register, update, and remove hosts.',
+    description: 'Register, update, and remove hosts, and choose who can see them.',
   },
   {
     key: 'permissions.manage',
     label: 'Manage permissions',
-    description: 'Grant permissions to groups and individual users.',
+    description:
+      'Grant any permission except Sudo to groups and users, including yourself. Treat this as near-administrator access.',
   },
   {
     key: 'renewals.manage',
     label: 'Manage renewals',
-    description: 'Renew certificates and manage automatic renewal.',
+    description: 'Renew certificates now and turn automatic renewal on or off.',
   },
-  { key: 'sudo', label: 'Sudo', description: 'Full administrator access to all CBP features.' },
-  { key: 'users.manage', label: 'Manage users', description: 'Create and remove user accounts.' },
+  {
+    key: 'sudo',
+    label: 'Sudo',
+    description:
+      'Full administrator access, including assets owned by others. Only a Sudo user can grant it.',
+  },
+  {
+    key: 'users.manage',
+    label: 'Manage users',
+    description: 'Create and remove user accounts.',
+  },
 ] as const;
 
 export type AccessPermission = (typeof accessPermissions)[number]['key'];
@@ -70,15 +84,16 @@ export function assetViewer(
   return { userId: user.id, groupIds: user.groupIds };
 }
 
-// Without a bypass, an owner list must stay empty or keep the actor in it, so they cannot lock themselves out.
+// Without a bypass, the actor must stay able to see the asset, so they cannot lock themselves out.
 export function keepsOwnerAccess(
   viewer: ReturnType<typeof assetViewer>,
   userIds: string[],
   groupIds: number[],
+  everyone: boolean,
 ) {
   return (
     !viewer ||
-    (!userIds.length && !groupIds.length) ||
+    everyone ||
     userIds.includes(viewer.userId) ||
     groupIds.some((groupId) => viewer.groupIds.includes(groupId))
   );
@@ -143,6 +158,18 @@ export function requiredWritePermission(
   if (['/alerts', '/alerts/channels'].includes(route)) return 'alerts.manage';
   if (route === '/ansible-credentials') return 'credentials.manage';
   if (['/api/agent-ca', '/api/agent-download/[arch]'].includes(route)) return 'agents.manage';
+}
+
+// Names the permission a blocked form action needs; unlisted actions fall back to Sudo.
+export function writeDeniedMessage(route: string, action: string) {
+  const key = requiredWritePermission(route, action) ?? 'sudo';
+  const label = accessPermissions.find((permission) => permission.key === key)?.label;
+  return `This change needs the ${label} permission.`;
+}
+
+// ActionResult data is devalue-encoded; this is a valid devalue encoding of `{ message }`.
+export function devaluedMessage(message: string) {
+  return JSON.stringify([{ message: 1 }, message]);
 }
 
 export function canWriteRouteAction(user: AccessUser | undefined, route: string, action: string) {

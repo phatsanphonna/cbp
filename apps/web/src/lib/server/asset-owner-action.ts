@@ -24,15 +24,33 @@ export async function setOwnersAction(
   fields: FormData,
 ) {
   const owners = readOwnerFields(fields);
-  if (!owners) return fail(400, { ownersError: 'Choose valid owners.' });
-  if (!keepsOwnerAccess(assetViewer(locals.user), owners.userIds, owners.groupIds))
+  if (!owners) return fail(400, { ownersError: 'Choose valid users and groups.' });
+  const everyone = fields.get('everyone') === 'on';
+  if (!everyone && !owners.userIds.length && !owners.groupIds.length)
     return fail(400, {
-      ownersError: 'Keep yourself or one of your groups as an owner, or remove every owner.',
+      ownersError: 'Choose at least one user or group, or let everyone see this.',
+    });
+  const viewer = assetViewer(locals.user);
+  if (!keepsOwnerAccess(viewer, owners.userIds, owners.groupIds, everyone))
+    return fail(400, {
+      ownersError: 'Keep yourself or one of your groups on the access list, or let everyone see this.',
     });
   locals.auditTargetId = id;
-  const result = await setAssetOwners(getDatabase(), kind, id, owners.userIds, owners.groupIds);
+  const result = await setAssetOwners(
+    getDatabase(),
+    kind,
+    id,
+    owners.userIds,
+    owners.groupIds,
+    everyone,
+    !viewer,
+  );
   if (result === 'missing') return fail(404, { ownersError: 'This item no longer exists.' });
+  if (result === 'creator-required')
+    return fail(403, {
+      ownersError: 'The creator must stay on the access list. Only a Sudo user can remove them.',
+    });
   if (result === 'invalid-owners')
-    return fail(400, { ownersError: 'One or more selected owners no longer exist.' });
-  return { ownersMessage: 'Owners updated.' };
+    return fail(400, { ownersError: 'One or more selected users or groups no longer exist.' });
+  return { ownersMessage: 'Access updated.' };
 }

@@ -151,13 +151,15 @@ For an existing local database, run `bun --filter @cbp/database db:setup-control
 
 Emails in `CBP_ADMIN_EMAILS` remain full-access administrators. The **Sudo** permission also grants full administrator access and can be assigned directly to a user or through a group. Users with permission management access can assign individual permissions under **Users**; group permissions are managed under **Groups** and combine with direct user permissions. Existing deployments apply the access-control tables and role grants when `db:setup-controller` runs.
 
-### Asset owners
+### Asset access
 
-Certificates, hosts, and Ansible credentials can have any mix of users and groups as owners. An asset with no owners is visible to every signed-in user. Once it has owners, only those users, members of those groups, and administrators (`CBP_ADMIN_EMAILS` or **Sudo**) can see or change it. Everyone else gets a 404 on its page, and it is left out of lists, the overview, alerts, and deployment history. Deployments, runs, and alerts follow the certificate or host they belong to.
+Certificates, hosts, and Ansible credentials have an **Access** list of users and groups, plus an **Everyone can see this** switch. With the switch on, every signed-in user can see the asset. With it off, only listed users, members of listed groups, and administrators (`CBP_ADMIN_EMAILS` or **Sudo**) can see it. Everyone else gets a 404 on its page, and it is left out of lists, the overview, alerts, and deployment history. Deployments, runs, and alerts follow the certificate or host they belong to. Assets created before the switch existed that have an empty list stay visible to everyone.
 
-The user who registers a certificate or host, or creates an Ansible credential, becomes its first owner. Change owners in the **Owners** section of a certificate or host page, or with **Owners** on the Ansible credentials page. Select **×** on a badge to remove that owner. This needs the asset's manage permission (**Manage certificates**, **Manage hosts**, or **Manage credentials**). Without **Sudo**, you must keep yourself or one of your groups as an owner, or remove every owner. Removing every owner, or deleting the last owning user or group, makes the asset visible to everyone again.
+Being on the access list only lets someone see an asset. Changing it still needs the matching permission, such as **Manage certificates** or **Manage deployments**. Permissions decide what someone can do, and the access list decides which assets they can do it to.
 
-Ownership only limits access to these assets. Notification channels and the audit log keep their own permissions, and channels that receive all alerts still get alerts for owned assets.
+The user who registers a certificate or host, or creates an Ansible credential, is added to its access list as its creator. Only a **Sudo** user can remove the creator. After that, the asset has no locked creator. Edit the list in the **Access** section of a certificate or host page, or with **Access** on the Ansible credentials page. This needs the asset's manage permission (**Manage certificates**, **Manage hosts**, or **Manage credentials**). The list cannot be empty unless everyone can see the asset, and without **Sudo** you must keep yourself or one of your groups on the list unless everyone can see it. Deleting the last listed user or group makes the asset visible to everyone again.
+
+The access list only limits access to these assets. Notification channels and the audit log keep their own permissions, and channels that receive all alerts still get alerts for restricted assets.
 
 ## Let’s Encrypt renewals
 

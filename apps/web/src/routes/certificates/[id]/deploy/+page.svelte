@@ -5,7 +5,7 @@
   import { deploymentServices } from '#lib/deployment-services.js';
   import type { PageProps } from './$types';
 
-  let { data }: PageProps = $props();
+  let { data, form }: PageProps = $props();
   const certificate = $derived(data.certificate);
   const hostLabels = $derived(new Map(data.hostOptions.map(({ id, label }) => [id, label])));
   const busyHosts = $derived(
@@ -117,6 +117,7 @@
       hasRenewalKey={certificate.hasRenewalKey && data.canManageCredentials}
       savedCredentials={data.savedCredentials}
       boundCredentials={data.boundCredentials}
+      previewTargets={form?.previewTargets}
     />
   </div>
 </section>
