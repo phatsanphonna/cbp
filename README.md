@@ -170,12 +170,12 @@ CBP_ADMIN_EMAILS=admin@example.com
 
 If you already have a development database, point `DATABASE_URL` at it and skip the Compose command. Keep both environment files, credentials, and private keys out of Git.
 
-`db:push` creates the schema in an empty database. To apply schema changes to an existing database, run `bun --filter @cbp/database db:setup-controller` instead. It only creates missing tables, indexes, and grants.
+`db:setup-controller` applies the versioned migrations in `packages/database/drizzle/` and then the grants. It works on an empty database and on an existing one. A database created before migrations existed is caught up once, then tracked. To change the schema, edit the Drizzle schema, run `bun --filter @cbp/database db:generate`, review and commit the generated SQL, then run `db:setup-controller`. Use `db:generate --custom` for SQL that Drizzle cannot express, such as triggers.
 
 ```sh
 docker compose --env-file .cbp-dev/.env -f compose.dev.yaml up --wait
 bun install --frozen-lockfile
-bun --filter @cbp/database db:push
+bun --filter @cbp/database db:setup-controller
 bun run --filter web dev --host 127.0.0.1 --strictPort
 ```
 

@@ -6,6 +6,7 @@ if (!url) throw new Error('DATABASE_URL is required');
 export default defineConfig({
   dialect: 'postgresql',
   schema: ['./src/auth-schema.ts', './src/inventory-schema.ts'],
+  out: './drizzle',
   dbCredentials: { url },
   tablesFilter: [
     'cbp_auth_*',
