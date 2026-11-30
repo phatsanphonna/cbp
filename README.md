@@ -6,46 +6,19 @@ CBP is a web application for managing TLS certificates and deploying them to Lin
 
 The Compose stack runs the Bun web app, Go controller, and PostgreSQL. Use a Linux host with Docker Engine, Docker Compose, Bash, and OpenSSL. Choose direct HTTPS if the web container will serve TLS, or use a reverse proxy to serve HTTPS in front of the container.
 
-If the Docker host reaches the internet through an HTTP proxy, set `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` in `.env` or your shell. Compose passes them to the image builds for Go, Bun, pip, and apt downloads, and the web app uses them for outbound requests.
+For an existing deployment, keep your `.env` and controller TLS files and back up the database before upgrading, then run `bash update-docker.sh`. [Upgrade and backup steps](apps/controller/README.md#upgrade-an-existing-deployment)
 
-For an existing deployment, keep your `.env` and controller TLS files and back up the database before upgrading. For remote agents, set `CBP_CONTROLLER_BIND` in `.env` to the Docker host's agent-facing IP address in either setup. [Upgrade and backup steps](apps/controller/README.md#upgrade-an-existing-deployment)
+### Set up
 
-### Direct HTTPS
-
-For a fresh deployment, run the setup script from the repository root. Replace the example controller address and browser URL with yours.
+From the repository root on the Docker host, run the guided setup and answer its questions:
 
 ```sh
-bash setup-docker.sh cbp-controller.internal:50051 https://192.0.2.10:3000
+bash setup-docker.sh
 ```
 
-Set these values in `.env` for your browser-facing IP and TLS files. The certificate must be trusted by your browser and cover the URL's IP address or hostname. The web container's `bun` user needs read access to the private key. [Direct HTTPS setup](apps/controller/README.md#direct-https-with-compose)
+It asks how browsers will reach CBP (HTTPS through a reverse proxy, direct HTTPS with your certificate files, or a local HTTP test), the controller address agents will dial and the host IP it listens on, an existing controller certificate or none to generate a self-signed one, the administrator emails, whether to run Vault and the Ansible worker, and your HTTP proxy. It writes `.env` with fresh secrets and your answers, including `COMPOSE_PROFILES` and, for direct HTTPS, `COMPOSE_FILE`, so plain `docker compose` commands pick up the right files and services. Press Enter to accept each suggested value.
 
-```dotenv
-BETTER_AUTH_URL=https://192.0.2.10:3000
-CBP_WEB_BIND=192.0.2.10
-CBP_WEB_PORT=3000
-CBP_WEB_TLS_CERT=./web-fullchain.pem
-CBP_WEB_TLS_KEY=./web.key
-CBP_ADMIN_EMAILS=admin@example.com
-```
-
-Use both Compose files to start or upgrade the deployment.
-
-```sh
-docker compose -f compose.yaml -f compose.https.yaml config --quiet
-docker compose -f compose.yaml -f compose.https.yaml up -d --build
-docker compose -f compose.yaml -f compose.https.yaml ps --all
-```
-
-### HTTPS through a reverse proxy
-
-For a fresh deployment, pass your public HTTPS URL to the setup script. The script generates `CBP_TRUSTED_PROXY_TOKEN` in `.env`.
-
-```sh
-bash setup-docker.sh cbp-controller.internal:50051 https://cbp.example.com
-```
-
-Set `CBP_ADMIN_EMAILS` in `.env` to your first administrator's email. Keep `BETTER_AUTH_URL` set to the public HTTPS URL and leave `CBP_WEB_BIND` at `127.0.0.1` for a reverse proxy running on the Docker host. Start the stack with the base Compose file.
+Then start the stack:
 
 ```sh
 docker compose config --quiet
@@ -53,17 +26,20 @@ docker compose up -d --build
 docker compose ps --all
 ```
 
-Configure the proxy with a browser-trusted certificate and forward requests to `http://127.0.0.1:3000`. Have the proxy set `X-Forwarded-Proto` to `https`, `X-CBP-Client-IP` to the client IP, and `X-CBP-Proxy-Token` to the value from `.env`. [Nginx configuration example](apps/controller/README.md#https-reverse-proxy)
+After pulling new code, run `bash update-docker.sh`. It rebuilds and restarts every enabled service except Vault, which keeps running and stays unsealed.
 
-### Local HTTP testing
+For scripted installs, pass the answers as arguments instead: `bash setup-docker.sh CONTROLLER_HOST:PORT [WEB_ORIGIN]`. This mode keeps the controller on `127.0.0.1` and does not configure direct HTTPS, profiles, or administrators; edit `.env` afterwards as described in the [Compose configuration guide](apps/controller/README.md#1-configure-the-deployment).
 
-For a fresh local test, run `bash setup-docker.sh localhost:50051` to use `http://127.0.0.1:3000`. Set `CBP_ADMIN_EMAILS` in `.env`, use the base Compose commands above, and keep the web port bound to loopback. HTTP requires the app to see a loopback peer. If Docker presents the connection as coming from a bridge address, use either HTTPS setup above. [Compose configuration guide](apps/controller/README.md#1-configure-the-deployment)
+### Proxy
 
-### Interactive setup and updates
+The setup script saves your proxy (asked, or taken from `HTTPS_PROXY`/`HTTP_PROXY` in the shell) as `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` in `.env`, adding `localhost,127.0.0.1,db,vault` to `NO_PROXY`. Compose passes them to the image builds for Go, Bun, pip, and apt downloads, and the web app uses them for outbound requests. When they are set in neither the shell nor `.env`, builds fall back to the proxy in Docker's client configuration (`~/.docker/config.json` or Docker Desktop), so `--build-arg` is not needed. Docker's own image pulls use the Docker daemon's proxy settings instead.
 
-Run `bash setup-docker.sh` with no arguments to be asked for the controller address, web origin, administrator emails, and whether to enable Vault and the Ansible worker. Your choices are written to `.env`, including `COMPOSE_PROFILES`, so plain `docker compose` commands include those services. The script also saves your proxy (asked interactively, or taken from `HTTPS_PROXY`/`HTTP_PROXY` in the shell) as `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` in `.env`, adding `localhost,127.0.0.1,db,vault` to `NO_PROXY`. Compose uses them for image builds and the web app's outbound requests. When they are set in neither the shell nor `.env`, builds fall back to the proxy in Docker's client configuration (`~/.docker/config.json` or Docker Desktop), so `--build-arg` is not needed. Docker's own image pulls use the Docker daemon's proxy settings instead.
+### Browser access notes
 
-After pulling new code, run `bash update-docker.sh`. It rebuilds and restarts every enabled service except Vault, which keeps running and stays unsealed. With direct HTTPS, add `COMPOSE_FILE=compose.yaml:compose.https.yaml` to `.env` so the script and plain `docker compose` commands use both files.
+- **Reverse proxy:** configure the proxy with a browser-trusted certificate and forward requests to `http://127.0.0.1:3000`. Have it set `X-Forwarded-Proto` to `https`, `X-CBP-Client-IP` to the client IP, and `X-CBP-Proxy-Token` to `CBP_TRUSTED_PROXY_TOKEN` from `.env`. [Nginx configuration example](apps/controller/README.md#https-reverse-proxy)
+- **Direct HTTPS:** the certificate must be trusted by your browser and cover the URL's IP address or hostname. The web container's `bun` user (UID 1000) needs read access to the private key. [Direct HTTPS setup](apps/controller/README.md#direct-https-with-compose)
+- **Local HTTP test:** HTTP requires the app to see a loopback peer. If Docker presents the connection as coming from a bridge address, use one of the HTTPS options.
+- **Remote agents:** the controller listens on the host IP you chose. Allow its port only from your agent networks with a firewall.
 
 ### After startup
 

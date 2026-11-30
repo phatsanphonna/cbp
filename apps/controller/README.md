@@ -12,11 +12,13 @@ Compose runs the Bun web app, Go controller, and PostgreSQL. Use a Linux server 
 
 Choose the HTTPS URL browsers will use and the controller DNS name or IP address agents will use. Point both names at the appropriate endpoints. The web backend and the published controller port bind to loopback by default. For remote agents, set `CBP_CONTROLLER_BIND` in `.env` to the Docker host's agent-facing IP address and allow access to that port only from your agent networks. Apply the restriction at a network firewall or in Docker's forwarding firewall rules. With a reverse proxy on the Docker host, allow browser traffic on TCP 443.
 
-For a fresh install, replace both example addresses and run:
+For a fresh install, run the guided setup and answer its questions:
 
 ```sh
-bash setup-docker.sh cbp-controller.internal:50051 https://cbp.example.com
+bash setup-docker.sh
 ```
+
+For scripted installs, pass the answers instead, for example `bash setup-docker.sh cbp-controller.internal:50051 https://cbp.example.com`.
 
 The script creates `.env` with deployment secrets and a proxy token. It reuses the default controller TLS files if they exist and generates a self-signed controller certificate if both are absent. To use existing files at other paths, set `CBP_CONTROLLER_TLS_CERT` and `CBP_CONTROLLER_TLS_KEY` before running the script. The controller certificate must cover the exact DNS name or IP address in the agent connection address. For direct browser HTTPS, follow [Direct HTTPS with Compose](#direct-https-with-compose).
 
