@@ -224,6 +224,13 @@ fi
 if [[ $controller_bind != 127.0.0.1 ]]; then
   printf 'Allow port %s on %s only from your agent networks with a firewall.\n' "$port" "$controller_bind"
 fi
+if [[ $profiles == *ansible* ]]; then
+  # umask 077 would otherwise hide the folder from the runner (UID 10001).
+  mkdir -p -- ansible-config
+  chmod 0755 -- ansible-config
+  printf 'Ansible installs to /etc/cbp/tls/<domain>[/port]/fullchain.pem and privkey.pem on each host.\n'
+  printf 'Point Nginx at those files, or override hosts in ansible-config/inventory.yml (scripts/ansible/README.md).\n'
+fi
 if [[ $profiles == *vault* ]]; then
   printf 'Start with "docker compose up -d --build", then initialize Vault (README: Vault deployment secrets)\n'
   printf 'and add CBP_VAULT_ADDR=http://vault:8200 and CBP_VAULT_TOKEN to .env.\n'

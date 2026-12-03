@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { visibleAsset, type Viewer } from './asset-owners.js';
 import type { openDatabase } from './index.js';
 import { certificates, deployments, hosts, monitoredEndpoints } from './inventory-schema.js';
@@ -74,22 +74,29 @@ export function listAnsibleEndpoints(db: Database, viewer?: Viewer, id?: string)
       endpoint: deployments.endpoint,
       expectedFingerprint: deployments.expectedFingerprint,
       domain: certificates.domain,
+      hostName: hosts.name,
     })
     .from(deployments)
     .innerJoin(certificates, eq(certificates.id, deployments.certificateId))
+    .innerJoin(hosts, eq(hosts.id, deployments.hostId))
     .where(
       and(
         eq(deployments.method, 'Ansible'),
-        isNotNull(deployments.hostId),
         id ? eq(deployments.id, id) : undefined,
         visibleAsset(db, 'certificate', certificates.id, viewer),
+        visibleAsset(db, 'host', hosts.id, viewer),
       ),
     );
 }
 
 type AnsibleEndpoint = Awaited<ReturnType<typeof listAnsibleEndpoints>>[number];
 
-export function recordAnsibleCheck(db: Database, target: AnsibleEndpoint, check: EndpointCheck) {
+export function recordAnsibleCheck(
+  db: Database,
+  target: AnsibleEndpoint,
+  check: EndpointCheck,
+  address: string,
+) {
   const served = 'fingerprint' in check ? check : null;
   const expected = target.expectedFingerprint
     ?.replace(/^sha256:/i, '')
@@ -105,6 +112,7 @@ export function recordAnsibleCheck(db: Database, target: AnsibleEndpoint, check:
         : check.error === 'No certificate presented'
           ? 'tls-error'
           : 'unreachable',
+      listenerAddress: address,
       listenerCheckedAt: new Date(),
       listenerFingerprint: served?.fingerprint ?? null,
       servedCertificateExpiresAt: served?.validUntil,

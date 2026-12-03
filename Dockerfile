@@ -1,3 +1,7 @@
+# One file, four images. Compose picks one with "target":
+#   controller, ansible, web, vault
+
+# ---- Controller ----
 FROM golang:1.27.4-bookworm AS controller-build
 WORKDIR /src
 COPY go.work go.work.sum ./
@@ -19,6 +23,7 @@ EXPOSE 50051
 ENTRYPOINT ["cbp-controller"]
 CMD ["serve", "-listen", "0.0.0.0:50051", "-tls-cert", "/run/cbp/controller-fullchain.pem", "-tls-key", "/run/cbp/controller.key"]
 
+# ---- Ansible worker ----
 FROM python:3.13-slim-bookworm AS ansible
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates openssh-client sshpass \
     && rm -rf /var/lib/apt/lists/* \
@@ -33,6 +38,8 @@ USER cbp-runner
 ENTRYPOINT ["python", "-u", "/opt/cbp/ansible/runner.py"]
 CMD ["/run/cbp/ansible/inventory.yml"]
 
+# ---- Web app ----
+# Agent binaries that the web app offers for download.
 FROM golang:1.27.4-bookworm AS agent-build
 WORKDIR /src
 COPY go.work go.work.sum ./
@@ -84,6 +91,7 @@ ENV CBP_AGENT_DOWNLOAD_DIR=/opt/cbp/agent-downloads
 ENV NODE_ENV=production
 EXPOSE 3000
 USER bun
+# Fail the build now if the bun user cannot read the app.
 RUN for file in /app/package.json /app/packages/database/package.json \
       /app/packages/database/scripts/setup-controller.ts /app/apps/web/dist/index.js; do \
       if ! head -c 1 "$file" >/dev/null; then \
@@ -94,6 +102,7 @@ RUN for file in /app/package.json /app/packages/database/package.json \
     done
 CMD ["bun", "apps/web/scripts/serve-container.js"]
 
+# ---- Vault ----
 FROM hashicorp/vault:1.20.4 AS vault
 COPY --chmod=0444 vault/server.hcl /vault/config/cbp.hcl
 COPY --chmod=0444 vault/cbp-policy.hcl /vault/policies/cbp.hcl

@@ -13,11 +13,7 @@ import { assetViewer, hasPermission } from '#lib/server/access-control.js';
 import { getDatabase } from '#lib/server/database.js';
 import { dateFormatter } from '#lib/server/date-formatter.js';
 import { parseEndpoint } from '#lib/server/deployment-actions.js';
-import {
-  checkAnsibleEndpoint,
-  checkEndpoint,
-  isLoopbackEndpoint,
-} from '#lib/server/endpoint-check.js';
+import { checkAnsibleEndpoint, checkEndpoint } from '#lib/server/endpoint-check.js';
 import { normalizeHostAddress } from '#lib/server/host-address.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -70,10 +66,7 @@ export const load: PageServerLoad = async ({ cookies, locals }) => {
       ...deployed.map((row) => ({
         key: `deployment:${row.id}`,
         monitoredId: null,
-        checkId:
-          row.method === 'Ansible' && row.hostName && !isLoopbackEndpoint(row.endpoint)
-            ? row.id
-            : null,
+        checkId: row.method === 'Ansible' && row.hostName ? row.id : null,
         source: `${row.method} deployment`,
         endpoint: row.endpoint,
         detail: row.hostName ?? '',

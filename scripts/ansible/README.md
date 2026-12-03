@@ -12,7 +12,20 @@ After successful TLS verification, the runner reports the expiry of the certific
 2. Set a separate `CBP_ANSIBLE_TOKEN` in the web environment, then restart the web app. Generate a fresh Ansible token with `openssl rand -hex 32`.
 3. In CBP, register the target as an Ansible-managed host. Link the certificate to that host with method **Ansible**, service **Nginx**, and the TLS hostname and port served by Nginx.
 
-Create `inventory.yml` in the runner's Linux home directory. The runner fetches registered Ansible endpoints from CBP and matches each target to an inventory host using the inventory alias or `ansible_host` against the host name, hostname, FQDN, or last reported address in CBP. It reloads the inventory every five seconds, so edits and newly added hosts are picked up without restarting the runner. You still need to add each host's SSH connection details and Nginx file paths; CBP cannot infer those safely. The playbook creates missing parent directories and supports first installs where the certificate or key files do not exist yet. Inventory does not need CBP IDs or endpoints. Use a separate alias when endpoints on one machine need different certificate files. The playbook installs the chain as root mode 0644 and the key as root mode 0600.
+## Hosts come from CBP
+
+You don't need an inventory file. For each Ansible host linked in CBP, the runner connects to the host's registered name or IP address with the SSH login from the **Deploy** dialog, and installs to:
+
+- `/etc/cbp/tls/<domain>/fullchain.pem`
+- `/etc/cbp/tls/<domain>/privkey.pem`
+
+`<domain>` is the TLS hostname of the link. For a port other than 443, the port is a subfolder, such as `/etc/cbp/tls/<domain>/8443/`. This is the same layout the CBP agent uses. Point `ssl_certificate` and `ssl_certificate_key` in Nginx at these two files.
+
+CBP decides which address receives the SSH login. Someone with **Manage hosts**, **Manage deployments**, and **Manage credentials** can register their own server, bind or select a saved credential, and capture its password, so grant that combination only to people you trust with those passwords. The runner claims jobs for every Ansible host, so run only one runner per web app.
+
+## Override a host
+
+To use other paths, another address, or an SSH key, add the host to `inventory.yml`. An entry matches when its alias or `ansible_host` equals the host name, hostname, FQDN, or last reported address in CBP, and it replaces the generated settings, so include both certificate paths. The runner reloads the file every five seconds. The playbook creates missing parent directories and installs the chain as root mode 0644 and the key as root mode 0600.
 
 ```yaml
 all:
@@ -32,7 +45,7 @@ If an inventory alias matches more than one registered CBP host, set `cbp_endpoi
 ## Run the Ansible worker in Docker
 
 1. The root `setup-docker.sh` generates `CBP_ANSIBLE_TOKEN` in `.env`. For an existing `.env` without that entry, generate a token with `openssl rand -hex 32` and add it. The web and Ansible services use this same value.
-2. Put your `inventory.yml` in `./ansible-config/`, or set `CBP_ANSIBLE_CONFIG_DIR` to an existing directory on the Docker host. The service mounts it read-only at `/run/cbp/ansible`. Ensure inventory files are readable by the worker, which runs as UID 10001. For SSH key authentication, point `ansible_ssh_private_key_file` at a readable key in the mounted directory and keep the key private.
+2. The service reads `./ansible-config/`, which is part of the checkout; set `CBP_ANSIBLE_CONFIG_DIR` to use another existing directory on the Docker host. It can stay empty; put an `inventory.yml` there only to override hosts. The service mounts it read-only at `/run/cbp/ansible`. The folder and any files in it must be readable by the worker, which runs as UID 10001; after a `umask 077` clone, run `chmod 755 ansible-config`. For SSH key authentication, point `ansible_ssh_private_key_file` at a readable key in the mounted directory and keep the key private.
 3. Start the stack with the Ansible profile. For a deployment that terminates HTTPS in the web container, include the HTTPS override.
 
 ```sh
@@ -49,7 +62,7 @@ The Ansible service uses the web container’s private loopback endpoint. Its SS
 
 ## Run the worker directly
 
-On Windows, `bun dev` starts the runner in the `Ubuntu` WSL distro when these defaults exist: `~/.config/cbp/ansible-runner.env` and `~/ansible-lab/inventory.yml`. Set `CBP_ANSIBLE_WSL_DISTRO` to use another distro. You can set `CBP_ANSIBLE_INVENTORY` in the runner environment file to use a different path. The runner launched by `bun dev` stops with it. It skips cleanly when the WSL distro or runner files are missing, and it will not start a duplicate runner.
+On Windows, `bun dev` starts the runner in the `Ubuntu` WSL distro when `~/.config/cbp/ansible-runner.env` exists. It reads overrides from `~/ansible-lab/inventory.yml` if that file exists. Set `CBP_ANSIBLE_WSL_DISTRO` to use another distro. You can set `CBP_ANSIBLE_INVENTORY` in the runner environment file to use a different path. The runner launched by `bun dev` stops with it. It skips cleanly when the WSL distro or environment file is missing, and it will not start a duplicate runner.
 
 To start the runner manually in a Linux shell, use your HTTPS CBP origin for a remote web app. The example uses loopback for local development.
 

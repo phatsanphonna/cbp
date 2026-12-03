@@ -2,14 +2,22 @@ import { expect, test } from 'bun:test';
 import { X509Certificate } from 'node:crypto';
 import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { createServer } from 'node:tls';
-import { checkEndpoint, isLoopbackEndpoint } from './endpoint-check.js';
+import { ansibleProbe, checkEndpoint } from './endpoint-check.js';
 import { generateSelfSignedCertificate } from './self-signed-certificate.js';
 
-test('recognizes endpoints the web server cannot probe for another host', () => {
-  for (const endpoint of ['localhost:443', '127.0.0.1:443', '[::1]:8443'])
-    expect(isLoopbackEndpoint(endpoint)).toBe(true);
-  for (const endpoint of ['web.example.com:443', '10.127.0.1:443', '127.example.com:443'])
-    expect(isLoopbackEndpoint(endpoint)).toBe(false);
+test('probes the Ansible host itself under the endpoint name', () => {
+  expect(ansibleProbe('10.0.0.5', 'web.example.com:8084', '*.example.com')).toEqual({
+    address: '10.0.0.5:8084',
+    serverName: 'web.example.com',
+  });
+  expect(ansibleProbe('2001:db8::1', '127.0.0.1:443', 'web.example.com')).toEqual({
+    address: '[2001:db8::1]:443',
+    serverName: 'web.example.com',
+  });
+  expect(ansibleProbe('not an address', 'localhost:443', '*.example.com')).toEqual({
+    address: 'localhost:443',
+    serverName: null,
+  });
 });
 
 test('reads the served certificate and reports that it is untrusted', async () => {

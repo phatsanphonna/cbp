@@ -8,6 +8,7 @@ import {
   type EndpointCheck,
 } from '@cbp/database/monitored-endpoints';
 import type { getDatabase } from './database.js';
+import { normalizeHostAddress } from './host-address.js';
 
 // Reads the certificate an endpoint serves, trusted or not. Errors stay generic so the
 // page does not reveal more about internal ports than "reachable over TLS or not".
@@ -59,20 +60,25 @@ export function checkEndpoint(
 const endpointHost = (endpoint: string) =>
   endpoint.slice(0, endpoint.lastIndexOf(':')).replace(/^\[(.*)\]$/, '$1');
 
-// shortcut: only literal loopback names are skipped; probe from the target if host-local names are needed.
-export const isLoopbackEndpoint = (endpoint: string) =>
-  /^(localhost|::1|127(\.\d+){3})$/.test(endpointHost(endpoint));
+// Like a manual add with a server name: connect to the host itself, because the endpoint's
+// name may be anycast, load balanced, or not resolvable from the web server.
+export function ansibleProbe(hostName: string, endpoint: string, domain: string) {
+  const name = endpointHost(endpoint);
+  const port = endpoint.slice(endpoint.lastIndexOf(':') + 1);
+  const address = normalizeHostAddress(hostName);
+  return {
+    address: address ? `${isIP(address) === 6 ? `[${address}]` : address}:${port}` : endpoint,
+    // Without a name Nginx may answer with another site's certificate and look drifted.
+    serverName: !isIP(name) && name !== 'localhost' ? name : domain.startsWith('*.') ? null : domain,
+  };
+}
 
 export async function checkAnsibleEndpoint(
   db: ReturnType<typeof getDatabase>,
   target: Awaited<ReturnType<typeof listAnsibleEndpoints>>[number],
 ) {
-  // From the web server a loopback address is the web server itself, not the Ansible host.
-  if (isLoopbackEndpoint(target.endpoint)) return;
-  // An IP sends no SNI, so Nginx could answer with another site's certificate and look drifted.
-  const host = endpointHost(target.endpoint);
-  const serverName = isIP(host) && !target.domain.startsWith('*.') ? target.domain : null;
-  await recordAnsibleCheck(db, target, await checkEndpoint(target.endpoint, serverName));
+  const { address, serverName } = ansibleProbe(target.hostName, target.endpoint, target.domain);
+  await recordAnsibleCheck(db, target, await checkEndpoint(address, serverName), address);
 }
 
 // shortcut: checks endpoints one at a time; add a concurrency limit if the list grows past a few hundred.

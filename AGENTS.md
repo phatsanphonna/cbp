@@ -24,6 +24,7 @@ Run `gofmt` on changed Go files. Use two-space indentation and single quotes in 
 - Use the existing shadcn-svelte Select for new dropdowns. In forms, use `form-select.svelte` to keep the trigger associated with its label and submit the field under its existing name. Use a native select only when the feature explicitly requires native behavior.
 - Run `go test ./apps/agent/... ./apps/controller/... ./packages/agent-rpc/...`. Keep Go tests next to their code in `*_test.go` files with `TestXxx` functions.
 - Run `bun test apps/web/src/lib/server` for web unit tests. Co-locate `*.test.ts` files with their helpers and use `bun:test`.
+- Run `python3 -m unittest discover -s scripts/ansible` (Linux or WSL with Ansible) after changing the Ansible runner.
 - Add regression coverage for behavior changes and verify systemd changes on Linux.
 
 ## Commits and Pull Requests

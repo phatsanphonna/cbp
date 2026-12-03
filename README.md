@@ -26,7 +26,7 @@ docker compose up -d --build
 docker compose ps --all
 ```
 
-After pulling new code, run `bash update-docker.sh`. It rebuilds and restarts every enabled service except Vault, which keeps running and stays unsealed.
+After pulling new code, run `bash update-docker.sh`. It rebuilds and restarts every enabled service except Vault, which keeps running and stays unsealed. Use it, or `docker compose up -d --build`, rather than `up` alone: the web healthcheck runs a script that must be in the image. With Ansible enabled, the script stops if `CBP_ANSIBLE_TOKEN` is missing.
 
 For scripted installs, pass the answers as arguments instead: `bash setup-docker.sh CONTROLLER_HOST:PORT [WEB_ORIGIN]`. This mode keeps the controller on `127.0.0.1` and does not configure direct HTTPS, profiles, or administrators; edit `.env` afterwards as described in the [Compose configuration guide](apps/controller/README.md#1-configure-the-deployment).
 
@@ -45,7 +45,18 @@ The setup script saves your proxy (asked, or taken from `HTTPS_PROXY`/`HTTP_PROX
 
 Create the first administrator, then open `BETTER_AUTH_URL` and verify enrollment and certificate delivery. [Docker deployment guide](apps/controller/README.md#4-create-the-first-administrator)
 
-Enable the optional `ansible` profile to run the Ansible worker alongside the controller in its own container. [Ansible container setup](scripts/ansible/README.md#run-the-ansible-worker-in-docker)
+### Ansible runner (optional)
+
+The runner deploys certificates over SSH to Nginx hosts that have no agent. `setup-docker.sh` offers to enable it. To enable it later, edit these lines in `.env`, adding them only if absent (use `COMPOSE_PROFILES=vault,ansible` if you also run Vault):
+
+```dotenv
+CBP_ANSIBLE_TOKEN=<output of: openssl rand -hex 32>
+COMPOSE_PROFILES=ansible
+```
+
+Keep an existing `CBP_ANSIBLE_TOKEN`. Then run `docker compose up -d --build`.
+
+No inventory file is needed: hosts come from CBP. Point Nginx on each host at `/etc/cbp/tls/<domain>/fullchain.pem` and `privkey.pem` in the same folder (the agent's layout; other ports than 443 add a port subfolder). To use other paths or an SSH key, add an override to `ansible-config/inventory.yml`. [Ansible runner guide](scripts/ansible/README.md)
 
 ## Vault deployment secrets
 
@@ -199,7 +210,7 @@ bun run --filter web dev --host 127.0.0.1 --strictPort
 
 Open `http://127.0.0.1:5173`. To create a local account, set `CBP_USER_NAME`, `CBP_USER_EMAIL`, `CBP_USER_USERNAME`, and `CBP_USER_PASSWORD` in your shell environment, then run `bun run --filter web auth:create-user`. Use the same email you set in `CBP_ADMIN_EMAILS`.
 
-To develop with the controller, install Go 1.27.4, follow the [controller setup](apps/controller/README.md#connect-to-the-web-app), configure its TLS files, and use `bun run dev`. It starts the web app, the controller when its TLS files exist, and on Windows the [Ansible runner](scripts/ansible/README.md#run-the-worker-directly) when its WSL files exist. Each piece is skipped cleanly when its setup is missing.
+To develop with the controller, install Go 1.27.4, follow the [controller setup](apps/controller/README.md#connect-to-the-web-app), configure its TLS files, and use `bun run dev`. It starts the web app, the controller when its TLS files exist, and on Windows the [Ansible runner](scripts/ansible/README.md#run-the-worker-directly) when its WSL environment file exists. Each piece is skipped cleanly when its setup is missing.
 
 To stop PostgreSQL and keep its data, run `docker compose --env-file .cbp-dev/.env -f compose.dev.yaml down`.
 
@@ -234,6 +245,7 @@ bun run --filter web build
 bun test apps/web/src/lib/server
 go build ./apps/controller ./apps/agent
 go test ./apps/agent/... ./apps/controller/... ./packages/agent-rpc/...
+python3 -m unittest discover -s scripts/ansible  # Linux or WSL with Ansible installed
 ```
 
 The database tests skip unless `CBP_TEST_DATABASE_URL` points at a disposable CBP database with the schema applied. Then run `bun test packages/database/src`. Never point it at a database you want to keep. Use the `cbp_web` login to check `deployment-security.test.ts` with runtime privileges.
@@ -250,6 +262,7 @@ The Bun production server is built into `apps/web/dist/`. Start it with `bun run
 | `packages/agent-rpc/` | Shared gRPC contract                                       |
 | `packages/database/`  | PostgreSQL schemas, queries, and the database setup script |
 | `scripts/ansible/`    | Ansible worker and playbooks for Nginx hosts over SSH      |
+| `ansible-config/`     | Optional runner overrides and SSH keys, ignored by Git     |
 | `vault/`              | Vault server configuration and the CBP policy for Compose  |
 
 See [AGENTS.md](AGENTS.md) for contributor guidelines.

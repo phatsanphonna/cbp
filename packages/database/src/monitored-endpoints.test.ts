@@ -17,10 +17,11 @@ test('maps an Ansible probe to a listener status', () => {
     endpoint: 'web.example.com:443',
     expectedFingerprint: 'AB:CD',
     domain: 'web.example.com',
+    hostName: '10.0.0.5',
   };
   const served = { subject: '', issuer: '', validUntil: new Date(), error: 'Untrusted: test' };
   const status = (check: Parameters<typeof recordAnsibleCheck>[2]) => {
-    recordAnsibleCheck(db, target, check);
+    recordAnsibleCheck(db, target, check, '10.0.0.5:443');
     return saved.listenerStatus;
   };
 
