@@ -1,3 +1,4 @@
+import { listHosts } from '@cbp/database/inventory';
 import {
   addMonitoredEndpoint,
   findMonitoredEndpoint,
@@ -13,7 +14,13 @@ import { assetViewer, hasPermission } from '#lib/server/access-control.js';
 import { getDatabase } from '#lib/server/database.js';
 import { dateFormatter } from '#lib/server/date-formatter.js';
 import { parseEndpoint } from '#lib/server/deployment-actions.js';
-import { checkAnsibleEndpoint, checkEndpoint } from '#lib/server/endpoint-check.js';
+import {
+  ansibleProbe,
+  checkAnsibleEndpoint,
+  checkEndpoint,
+  endpointHost,
+  serverHostname,
+} from '#lib/server/endpoint-check.js';
 import { normalizeHostAddress } from '#lib/server/host-address.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -33,9 +40,11 @@ const status = (label: string, variant: 'destructive' | 'warning' | 'success' | 
 export const load: PageServerLoad = async ({ cookies, locals }) => {
   const format = dateFormatter(cookies.get('cbp-time-zone'));
   const db = getDatabase();
-  const [monitored, deployed] = await Promise.all([
+  const [monitored, deployed, hosts] = await Promise.all([
     listMonitoredEndpoints(db),
     listDeploymentEndpoints(db, assetViewer(locals.user)),
+    // Only hosts the viewer can see, so no hostname leaks through a shared address.
+    listHosts(db, assetViewer(locals.user)),
   ]);
   const now = new Date();
   const when = (date: Date | null, missing: string) => (date ? format.format(date) : missing);
@@ -50,6 +59,7 @@ export const load: PageServerLoad = async ({ cookies, locals }) => {
         source: 'Monitored',
         endpoint: row.endpoint,
         detail: row.serverName ?? '',
+        hostname: serverHostname(endpointHost(row.endpoint), hosts),
         certificate: row.subject ?? '',
         certificateId: null as string | null,
         issuer: row.issuer ?? '',
@@ -63,26 +73,34 @@ export const load: PageServerLoad = async ({ cookies, locals }) => {
               ? status('OK', 'success')
               : status('Pending', 'outline'),
       })),
-      ...deployed.map((row) => ({
-        key: `deployment:${row.id}`,
-        monitoredId: null,
-        checkId: row.method === 'Ansible' && row.hostName ? row.id : null,
-        source: `${row.method} deployment`,
-        endpoint: row.endpoint,
-        detail: row.hostName ?? '',
-        certificate: row.domain,
-        certificateId: row.certificateId,
-        issuer: '',
-        expires: when(row.servedCertificateExpiresAt, 'Unknown'),
-        checked: when(row.listenerCheckedAt, 'Not checked yet'),
-        status: expired(row.servedCertificateExpiresAt)
-          ? status('Expired', 'destructive')
-          : row.listenerStatus === 'ready'
-            ? status(listenerLabels.ready, 'success')
-            : row.listenerStatus
-              ? status(listenerLabels[row.listenerStatus], 'warning')
-              : status('Not checked', 'outline'),
-      })),
+      ...deployed.map((row) => {
+        // The address and name CBP checks, shown the same way as an added endpoint.
+        const probe = row.hostName ? ansibleProbe(row.hostName, row.endpoint, row.domain) : null;
+        const address = probe?.address ?? row.endpoint;
+        const name = probe?.serverName;
+        return {
+          key: `deployment:${row.id}`,
+          monitoredId: null,
+          checkId: row.method === 'Ansible' && row.hostName ? row.id : null,
+          source: `${row.method} deployment`,
+          endpoint: address,
+          // Left out when the address already shows the name.
+          detail: name && !address.startsWith(`${name}:`) ? name : '',
+          hostname: row.hostName ? serverHostname(row.hostName, hosts) : '',
+          certificate: row.domain,
+          certificateId: row.certificateId,
+          issuer: '',
+          expires: when(row.servedCertificateExpiresAt, 'Unknown'),
+          checked: when(row.listenerCheckedAt, 'Not checked yet'),
+          status: expired(row.servedCertificateExpiresAt)
+            ? status('Expired', 'destructive')
+            : row.listenerStatus === 'ready'
+              ? status(listenerLabels.ready, 'success')
+              : row.listenerStatus
+                ? status(listenerLabels[row.listenerStatus], 'warning')
+                : status('Not checked', 'outline'),
+        };
+      }),
     ].sort((a, b) => a.endpoint.localeCompare(b.endpoint)),
   };
 };

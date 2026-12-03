@@ -57,7 +57,7 @@ export function checkEndpoint(
   });
 }
 
-const endpointHost = (endpoint: string) =>
+export const endpointHost = (endpoint: string) =>
   endpoint.slice(0, endpoint.lastIndexOf(':')).replace(/^\[(.*)\]$/, '$1');
 
 // Like a manual add with a server name: connect to the host itself, because the endpoint's
@@ -71,6 +71,27 @@ export function ansibleProbe(hostName: string, endpoint: string, domain: string)
     // Without a name Nginx may answer with another site's certificate and look drifted.
     serverName: !isIP(name) && name !== 'localhost' ? name : domain.startsWith('*.') ? null : domain,
   };
+}
+
+// The machine's own hostname, as its Agent or the Ansible runner reported it.
+export function serverHostname(
+  address: string,
+  hosts: {
+    name: string;
+    lastPingAddress: string | null;
+    hostname: string | null;
+    fqdn: string | null;
+  }[],
+) {
+  const names = new Set(
+    hosts
+      .filter((host) => host.name === address || host.lastPingAddress === address)
+      .map((host) => host.hostname || host.fqdn || ''),
+  );
+  names.delete('');
+  const [name = ''] = names;
+  // Hosts sharing an address but not a name are ambiguous, so show none.
+  return names.size === 1 && name !== address ? name : '';
 }
 
 export async function checkAnsibleEndpoint(
