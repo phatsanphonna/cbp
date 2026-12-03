@@ -260,10 +260,10 @@
 {/snippet}
 
 {#snippet rowActions(endpoint: Endpoint)}
-  {#if endpoint.monitoredId}
+  {#if endpoint.checkId}
     <div class="flex gap-2">
       <form method="POST" action="?/check" use:enhance>
-        <input type="hidden" name="id" value={endpoint.monitoredId} />
+        <input type="hidden" name="id" value={endpoint.checkId} />
         <Button
           type="submit"
           variant="outline"
@@ -273,18 +273,20 @@
           Check now
         </Button>
       </form>
-      <Button
-        type="button"
-        variant="outline"
-        size="xs"
-        aria-label={`Stop monitoring ${endpoint.endpoint}`}
-        onclick={() => {
-          endpointToRemove = endpoint;
-          removeOpen = true;
-        }}
-      >
-        Remove
-      </Button>
+      {#if endpoint.monitoredId}
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          aria-label={`Stop monitoring ${endpoint.endpoint}`}
+          onclick={() => {
+            endpointToRemove = endpoint;
+            removeOpen = true;
+          }}
+        >
+          Remove
+        </Button>
+      {/if}
     </div>
   {/if}
 {/snippet}

@@ -37,7 +37,7 @@ test.skipIf(!databaseURL)(
 );
 
 test.skipIf(!databaseURL)(
-  'host details hide old Ansible readiness while preserving agent readiness',
+  'revoking an agent clears its readiness and keeps Ansible probe results',
   async () => {
     const db = openDatabase(databaseURL);
     const hostId = randomUUID();
@@ -88,17 +88,12 @@ test.skipIf(!databaseURL)(
         };
       };
       expect(await readTargets()).toMatchObject({
-        ansible: {
-          listenerStatus: null,
-          listenerAddress: null,
-          listenerCheckedAt: null,
-          status: 'Pending',
-        },
+        ansible: { listenerStatus: 'tls-error', status: 'Pending' },
         agent: { listenerStatus: 'ready' },
       });
       expect(await revokeHostAgent(db, hostId)).toBe('ok');
       expect(await readTargets()).toMatchObject({
-        ansible: { listenerStatus: null },
+        ansible: { listenerStatus: 'tls-error' },
         agent: { listenerStatus: null },
       });
     } finally {

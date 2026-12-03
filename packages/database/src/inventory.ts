@@ -395,20 +395,7 @@ export async function findHost(db: Database, id: string, viewer?: Viewer) {
       ),
     )
     .orderBy(asc(deployments.endpoint), asc(certificates.domain), asc(deployments.id));
-  return {
-    ...host,
-    deployments: endpoints.map((deployment) =>
-      deployment.method === 'Ansible'
-        ? {
-            ...deployment,
-            listenerStatus: null,
-            listenerAddress: null,
-            listenerCheckedAt: null,
-            listenerFingerprint: null,
-          }
-        : deployment,
-    ),
-  };
+  return { ...host, deployments: endpoints };
 }
 
 export function listCertificates(

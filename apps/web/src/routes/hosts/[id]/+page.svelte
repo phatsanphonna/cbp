@@ -383,7 +383,7 @@
               <Table.Cell>{deployment.engine ?? 'Not specified'}</Table.Cell>
               <Table.Cell>{deployment.method}</Table.Cell>
               <Table.Cell>
-                {#if deployment.method !== 'Ansible' && deployment.listenerStatus}
+                {#if deployment.listenerStatus}
                   {#if deployment.listenerStatus === 'ready'}
                     <Tooltip.Root>
                       <Tooltip.Trigger
