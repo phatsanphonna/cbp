@@ -118,7 +118,7 @@
       id: 'listener-drift',
       label: 'Listener drift',
       source:
-        'Agents check their deployment endpoints during check-ins, about once a minute, and report the certificate each one serves. CBP checks endpoints deployed with Ansible itself, hourly and when you select Check now on the Endpoints page. Endpoints marked Manual are not checked.',
+        'Agents check their deployment endpoints during check-ins, about once a minute, and report the certificate each one serves. CBP checks endpoints deployed with Ansible by connecting to the host’s address, hourly and when you select Check now on the Endpoints page. Endpoints marked Manual are not checked.',
       resolves:
         'The endpoint serves the deployed certificate again, for example after a redeploy, or the deployment is removed.',
       receivers: 'Channels for all alerts, and channels bound to that certificate.',
