@@ -2,8 +2,17 @@ import { expect, test } from 'bun:test';
 import { X509Certificate } from 'node:crypto';
 import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { createServer } from 'node:tls';
-import { ansibleProbe, checkEndpoint } from './endpoint-check.js';
+import { ansibleProbe, checkEndpoint, serverHostname } from './endpoint-check.js';
 import { generateSelfSignedCertificate } from './self-signed-certificate.js';
+
+test('finds the reported hostname for an address', () => {
+  const host = { name: '10.0.0.5', lastPingAddress: null, hostname: 'node-1', fqdn: null };
+  expect(serverHostname('10.0.0.5', [host])).toBe('node-1');
+  expect(serverHostname('10.0.0.6', [host])).toBe('');
+  expect(serverHostname('10.0.0.5', [{ ...host, hostname: null }])).toBe('');
+  const other = { ...host, name: 'other', lastPingAddress: '10.0.0.5', hostname: 'node-2' };
+  expect(serverHostname('10.0.0.5', [host, other])).toBe('');
+});
 
 test('probes the Ansible host itself under the endpoint name', () => {
   expect(ansibleProbe('10.0.0.5', 'web.example.com:8084', '*.example.com')).toEqual({
@@ -22,7 +31,10 @@ test('probes the Ansible host itself under the endpoint name', () => {
 
 test('reads the served certificate and reports that it is untrusted', async () => {
   const issued = await generateSelfSignedCertificate(['localhost']);
-  const server = createServer({ cert: issued.metadata.fullchain, key: issued.privateKey });
+  const server = createServer({
+    cert: issued.metadata.fullchain,
+    key: issued.privateKey,
+  });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   try {
     const { port } = server.address() as AddressInfo;
@@ -33,7 +45,9 @@ test('reads the served certificate and reports that it is untrusted', async () =
     expect(result.error).toStartWith('Untrusted: ');
     // Same form as the agent reports, so Ansible deployments compare against it.
     expect('fingerprint' in result && result.fingerprint).toBe(
-      new X509Certificate(issued.metadata.fullchain).fingerprint256.replaceAll(':', '').toLowerCase(),
+      new X509Certificate(issued.metadata.fullchain).fingerprint256
+        .replaceAll(':', '')
+        .toLowerCase(),
     );
   } finally {
     server.close();

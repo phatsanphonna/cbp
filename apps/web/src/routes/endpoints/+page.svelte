@@ -56,7 +56,12 @@
         header: 'Endpoint',
         cell: ({ row }) => renderSnippet(endpointCell, row.original),
         filterFn: (row, _column, query: string) =>
-          [row.original.endpoint, row.original.detail, row.original.certificate].some((value) =>
+          [
+            row.original.endpoint,
+            row.original.detail,
+            row.original.hostname,
+            row.original.certificate,
+          ].some((value) =>
             value.toLowerCase().includes(query.trim().toLowerCase()),
           ),
       }),
@@ -236,6 +241,9 @@
     <span>{endpoint.endpoint}</span>
     {#if endpoint.detail}
       <span class="text-xs text-muted-foreground">{endpoint.detail}</span>
+    {/if}
+    {#if endpoint.hostname}
+      <span class="text-xs text-muted-foreground">Host: {endpoint.hostname}</span>
     {/if}
   </div>
 {/snippet}
