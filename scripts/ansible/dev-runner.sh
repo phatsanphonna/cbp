@@ -22,11 +22,6 @@ set +a
 export CBP_ANSIBLE_WEB_URL=${CBP_ANSIBLE_WEB_URL:-http://127.0.0.1:5173}
 inventory=${CBP_ANSIBLE_INVENTORY:-"$HOME/ansible-lab/inventory.yml"}
 
-if [[ ! -f "$inventory" ]]; then
-  echo "Ansible runner skipped: configure $inventory."
-  exit 0
-fi
-
 existing=$(ps -eo pid=,args= | awk -v runner="$runner" '$2 ~ /^python/ && $3 == runner { print $1; exit }')
 if [[ -n "$existing" ]]; then
   echo "Ansible runner already running (PID $existing)."

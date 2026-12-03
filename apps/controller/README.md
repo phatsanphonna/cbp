@@ -38,6 +38,7 @@ BETTER_AUTH_URL=https://cbp.example.com
 CBP_ADMIN_EMAILS=<email of the first administrator>
 CBP_TRUSTED_PROXY_TOKEN=<43 to 128 character URL-safe token>
 CBP_CONTROLLER_TOKEN=<43 to 128 character URL-safe token>
+# CBP_ANSIBLE_TOKEN=<43 to 128 character URL-safe token, only for the ansible profile>
 CBP_AGENT_CONTROLLER_ADDRESS=cbp-controller.internal:50051
 # CBP_CONTROLLER_BIND=192.0.2.10
 # CBP_AGENT_CA_FILE=/etc/cbp/controller-ca.pem
@@ -161,6 +162,8 @@ Keep your existing `.env`, controller TLS files, and Compose project name. Back 
 ```
 
 Keep a protected copy of `.env` with your backups. PostgreSQL 19 uses `/var/lib/postgresql/19/docker` inside the named volume mounted at `/var/lib/postgresql`. If the old container stored data in an anonymous volume or used a different PostgreSQL major version, restore the backup into the corrected volume or migrate the cluster with `pg_upgrade` before switching over. Keep the original volume until the restored data is verified.
+
+If you run the Ansible profile, note that the runner now also deploys to Ansible hosts that have no `inventory.yml` entry, using [default certificate paths](../../scripts/ansible/README.md#hosts-come-from-cbp). Run only one runner per web app.
 
 After the backup, update the checkout to the version you intend to deploy. If `.env` has no `CBP_DATABASE_WEB_PASSWORD`, generate a new value with `openssl rand -hex 32` and add it while keeping the existing `POSTGRES_PASSWORD`. For remote agents, set `CBP_CONTROLLER_BIND` to the host's agent-facing IP before restarting. Repeat the build and startup commands and run the verification checks again.
 

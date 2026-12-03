@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run CBP certificate jobs for inventory hosts tagged with CBP endpoint vars."""
+"""Run CBP certificate jobs. Hosts come from CBP; an inventory file can override them."""
 
 import argparse
 import hashlib
@@ -26,6 +26,8 @@ active_processes = set()
 active_processes_lock = threading.Lock()
 # Jobs expire 10 minutes after queueing, so run a few at once instead of one by one.
 max_job_workers = 4
+# Same layout as the agent (managedTLSRoot in apps/agent/deployment.go).
+certificate_directory = "/etc/cbp/tls"
 
 
 def signal_process_group(process, signal_number):
@@ -74,13 +76,18 @@ def post(opener, url, token, **body):
         return None if response.status == 204 else json.load(response)
 
 
-def deploy(inventory, alias, endpoint, job, report_log, report_host):
+def deploy(inventory, alias, endpoint, job, report_log, report_host, generated=None):
     deployment_endpoint = urlsplit(f"//{endpoint}")
     chain = job["fullchain"]
     first_cert = chain.split("-----END CERTIFICATE-----", 1)[0] + "-----END CERTIFICATE-----"
     fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(first_cert)).hexdigest()
     with tempfile.TemporaryDirectory(prefix="cbp-ansible-") as directory:
         variables_file = Path(directory) / "job.json"
+        if generated:
+            inventory = Path(directory) / "inventory.yml"
+            inventory.write_text(
+                json.dumps({"all": {"hosts": {alias: generated}}}), encoding="utf-8"
+            )
         ansible_variables = {
             "cbp_inventory_host": alias,
             "ansible_ssh_common_args": "-o StrictHostKeyChecking=accept-new",
@@ -258,8 +265,12 @@ def run_playbook(
 
 
 def load_inventory(inventory):
+    if not inventory.exists():
+        return {}
     environment = os.environ.copy()
     environment.pop("CBP_ANSIBLE_TOKEN", None)
+    # A broken file must fail, not silently drop its overrides.
+    environment["ANSIBLE_INVENTORY_ANY_UNPARSED_IS_FAILED"] = "True"
     command = ["ansible-inventory", "--list", "-i", str(inventory)]
     with subprocess.Popen(
         command,
@@ -300,6 +311,33 @@ def normalize_host(value):
         return ipaddress.ip_address(value).compressed
     except ValueError:
         return value
+
+
+def safe_host(value):
+    # Ansible runs template syntax found in variables, so accept only plain names and IPs.
+    value = normalize_host(value)
+    if not value or "%" in value:
+        return None
+    if re.fullmatch(r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?", value):
+        return value
+    try:
+        return ipaddress.ip_address(value).compressed
+    except ValueError:
+        return None
+
+
+def generate_variables(host_name, domain, port):
+    address, domain = safe_host(host_name), safe_host(domain)
+    if not address or not domain:
+        return None
+    directory = f"{certificate_directory}/{domain}"
+    if port != 443:
+        directory = f"{directory}/{port}"
+    return {
+        "ansible_host": address,
+        "cbp_nginx_certificate": f"{directory}/fullchain.pem",
+        "cbp_nginx_key": f"{directory}/privkey.pem",
+    }
 
 
 def resolve_targets(hostvars, targets):
@@ -362,9 +400,14 @@ def resolve_targets(hostvars, targets):
                 missing.append(
                     (target.get("hostName") or host_id, endpoint, "multiple inventory hosts match")
                 )
+        elif variables := generate_variables(
+            target.get("hostName"), endpoint_address.hostname, endpoint_address.port
+        ):
+            alias = f"cbp_{host_id.replace('-', '_')}"
+            resolved.append({**target, "inventoryHost": alias, "generated": variables})
         else:
             missing.append(
-                (target.get("hostName") or host_id, endpoint, "no inventory host matches")
+                (target.get("hostName") or host_id, endpoint, "invalid host or domain name")
             )
     return resolved, missing
 
@@ -409,6 +452,7 @@ def run_job(opener, url, token, inventory, target, job):
                 job,
                 report_log,
                 report_host,
+                target.get("generated"),
             )
         )
     except (OSError, ValueError):
@@ -470,11 +514,9 @@ def main():
     loopback = origin.hostname in ("localhost", "127.0.0.1", "::1")
     if origin.scheme != "https" and not (origin.scheme == "http" and loopback):
         parser.error("Use HTTPS for CBP_ANSIBLE_WEB_URL outside loopback development.")
-    if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", token) or not args.inventory.is_file():
-        parser.error("Set CBP_ANSIBLE_TOKEN and supply an inventory file.")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", token):
+        parser.error("Set CBP_ANSIBLE_TOKEN.")
     inventory = args.inventory.expanduser().resolve()
-    if not inventory.is_file():
-        parser.error("The Ansible inventory file does not exist.")
     try:
         inventory_hosts = load_inventory(inventory)
     except (

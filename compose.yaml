@@ -1,14 +1,23 @@
-x-database-url: &database-url 'postgresql://cbp:${POSTGRES_PASSWORD:?Set a URL-safe POSTGRES_PASSWORD in .env}@db:5432/cbp'
+# Services: db -> db-setup (runs once) -> web -> controller.
+# Optional:  vault (--profile vault) and ansible (--profile ansible).
+
 # Docker passes these predefined proxy args to RUN steps without storing them in the image.
 # Value-less entries come from the shell or .env and are omitted when unset, so they never
 # override the proxy in Docker's own config (~/.docker/config.json or Docker Desktop) with blanks.
-x-proxy-args: &proxy-args [HTTP_PROXY, HTTPS_PROXY, NO_PROXY, http_proxy, https_proxy, no_proxy]
+x-proxy-args: &proxy-args
+  - HTTP_PROXY
+  - HTTPS_PROXY
+  - NO_PROXY
+  - http_proxy
+  - https_proxy
+  - no_proxy
 x-web-build: &web-build
   context: .
   target: web
   args: *proxy-args
 
 services:
+  # PostgreSQL database.
   db:
     image: postgres:19.0-alpine3.23
     environment:
@@ -18,32 +27,42 @@ services:
     volumes:
       - cbp-db:/var/lib/postgresql
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U cbp -d cbp']
+      test:
+        - 'CMD-SHELL'
+        - 'pg_isready -h 127.0.0.1 -U cbp -d cbp'
       interval: 5s
       timeout: 5s
       retries: 12
     restart: unless-stopped
 
+  # Applies migrations and creates the restricted cbp_web login, then exits.
   db-setup:
     image: cbp-web:local
     build: *web-build
     environment:
-      DATABASE_URL: *database-url
+      DATABASE_URL: 'postgresql://cbp:${POSTGRES_PASSWORD:?Set a URL-safe POSTGRES_PASSWORD in .env}@db:5432/cbp'
       CBP_DATABASE_WEB_PASSWORD: ${CBP_DATABASE_WEB_PASSWORD:?Set a URL-safe CBP_DATABASE_WEB_PASSWORD in .env}
     depends_on:
       db:
         condition: service_healthy
-    command: ['bun', '--filter', '@cbp/database', 'db:setup-controller']
+    command:
+      - 'bun'
+      - '--filter'
+      - '@cbp/database'
+      - 'db:setup-controller'
 
+  # Web app. Also publishes the controller port, which shares its network.
   web:
     image: cbp-web:local
     build: *web-build
     environment:
+      # Database and sign-in
       DATABASE_URL: 'postgresql://cbp_web:${CBP_DATABASE_WEB_PASSWORD:?Set a URL-safe CBP_DATABASE_WEB_PASSWORD in .env}@db:5432/cbp'
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://127.0.0.1:3000}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env}
       CBP_ADMIN_EMAILS: ${CBP_ADMIN_EMAILS:-}
       CBP_TRUSTED_PROXY_TOKEN: ${CBP_TRUSTED_PROXY_TOKEN:-}
+      # Controller and Ansible tokens
       CBP_CONTROLLER_TOKEN: ${CBP_CONTROLLER_TOKEN:?Set CBP_CONTROLLER_TOKEN in .env}
       CBP_ANSIBLE_TOKEN: ${CBP_ANSIBLE_TOKEN:-}
       CBP_VAULT_ADDR: ${CBP_VAULT_ADDR:-}
@@ -55,8 +74,10 @@ services:
       CBP_ALERT_RESEND_API_KEY: ${CBP_ALERT_RESEND_API_KEY:-}
       CBP_ALERT_EMAIL_FROM: ${CBP_ALERT_EMAIL_FROM:-}
       CBP_ALERT_WEBHOOKS: ${CBP_ALERT_WEBHOOKS:-}
+      # Outbound proxy
       HTTPS_PROXY: ${HTTPS_PROXY:-}
       NO_PROXY: ${NO_PROXY:-${no_proxy:-}}
+      # Agent installation
       CBP_AGENT_CONTROLLER_ADDRESS: ${CBP_AGENT_CONTROLLER_ADDRESS:?Set the controller address agents can reach}
       CBP_AGENT_CA_FILE: ${CBP_AGENT_CA_FILE:-}
       CBP_AGENT_CA_DOWNLOAD_FILE: ${CBP_AGENT_CA_DOWNLOAD_FILE:+/run/cbp/agent-ca-download.pem}
@@ -90,8 +111,7 @@ services:
         published: '${CBP_CONTROLLER_PORT:-50051}'
         host_ip: ${CBP_CONTROLLER_BIND:-127.0.0.1}
         protocol: tcp
-    # Loopback check: unset the proxy so the request stays local, and skip TLS verification
-    # because the certificate names the public host, not 127.0.0.1.
+    # The script calls the sign-in page. The proxy is unset so the request stays local.
     healthcheck:
       test:
         - CMD
@@ -105,31 +125,35 @@ services:
         - -u
         - https_proxy
         - bun
-        - -e
-        - "const scheme = Bun.env.CBP_WEB_TLS_CERT ? 'https' : 'http'; const response = await fetch(scheme + '://127.0.0.1:3000/signin', { redirect: 'manual', tls: { rejectUnauthorized: false }, signal: AbortSignal.timeout(4000) }); process.exit(response.status < 500 ? 0 : 1);"
+        - apps/web/scripts/healthcheck.js
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 30s
     restart: unless-stopped
 
+  # Optional: holds private keys while a deployment is waiting.
   vault:
-    profiles: [vault]
+    profiles:
+      - vault
     build:
       context: .
       target: vault
       args: *proxy-args
     # The image entrypoint already loads /vault/config; naming the file again doubles the listener.
-    command: ['server']
+    command:
+      - 'server'
     environment:
       VAULT_ADDR: http://127.0.0.1:8200
     # Own network namespace, so recreating web does not restart (and reseal) Vault.
     # The web app reaches it at http://vault:8200; no host port is published.
-    cap_add: [IPC_LOCK]
+    cap_add:
+      - IPC_LOCK
     volumes:
       - cbp-vault:/vault/file
     restart: unless-stopped
 
+  # gRPC front door for agents.
   controller:
     build:
       context: .
@@ -159,8 +183,10 @@ services:
           create_host_path: false
     restart: unless-stopped
 
+  # Optional: deploys to Nginx hosts over SSH.
   ansible:
-    profiles: [ansible]
+    profiles:
+      - ansible
     build:
       context: .
       target: ansible

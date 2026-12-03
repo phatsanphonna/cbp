@@ -2,7 +2,6 @@
 .agents
 .agent-local
 **/.agent-downloads
-.turbo
 .vscode
 controller-state
 ansible-config
