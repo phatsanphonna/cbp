@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
 import { visibleAsset, type Viewer } from './asset-owners.js';
 import type { openDatabase } from './index.js';
 import { certificates, deployments, hosts, monitoredEndpoints } from './inventory-schema.js';
@@ -6,7 +6,7 @@ import { certificates, deployments, hosts, monitoredEndpoints } from './inventor
 type Database = ReturnType<typeof openDatabase>;
 
 export type EndpointCheck =
-  | { subject: string; issuer: string; validUntil: Date; error: string | null }
+  | { subject: string; issuer: string; validUntil: Date; fingerprint: string; error: string | null }
   | { error: string };
 
 export function listMonitoredEndpoints(db: Database) {
@@ -66,10 +66,67 @@ export async function removeMonitoredEndpoint(db: Database, id: string) {
   return Boolean(row);
 }
 
+// Ansible hosts have no agent to report their listener, so the web app probes these itself.
+export function listAnsibleEndpoints(db: Database, viewer?: Viewer, id?: string) {
+  return db
+    .select({
+      id: deployments.id,
+      endpoint: deployments.endpoint,
+      expectedFingerprint: deployments.expectedFingerprint,
+      domain: certificates.domain,
+    })
+    .from(deployments)
+    .innerJoin(certificates, eq(certificates.id, deployments.certificateId))
+    .where(
+      and(
+        eq(deployments.method, 'Ansible'),
+        isNotNull(deployments.hostId),
+        id ? eq(deployments.id, id) : undefined,
+        visibleAsset(db, 'certificate', certificates.id, viewer),
+      ),
+    );
+}
+
+type AnsibleEndpoint = Awaited<ReturnType<typeof listAnsibleEndpoints>>[number];
+
+export function recordAnsibleCheck(db: Database, target: AnsibleEndpoint, check: EndpointCheck) {
+  const served = 'fingerprint' in check ? check : null;
+  const expected = target.expectedFingerprint
+    ?.replace(/^sha256:/i, '')
+    .replaceAll(':', '')
+    .toLowerCase();
+  return db
+    .update(deployments)
+    .set({
+      listenerStatus: served
+        ? expected && served.fingerprint !== expected
+          ? 'drifted'
+          : 'ready'
+        : check.error === 'No certificate presented'
+          ? 'tls-error'
+          : 'unreachable',
+      listenerCheckedAt: new Date(),
+      listenerFingerprint: served?.fingerprint ?? null,
+      servedCertificateExpiresAt: served?.validUntil,
+      servedCertificateObservedAt: served ? new Date() : undefined,
+    })
+    .where(
+      and(
+        eq(deployments.id, target.id),
+        eq(deployments.method, 'Ansible'),
+        // Drop the result if the deployment was edited or redeployed during the probe.
+        eq(deployments.endpoint, target.endpoint),
+        sql`${deployments.expectedFingerprint} is not distinct from ${target.expectedFingerprint}`,
+      ),
+    );
+}
+
 // A failed check only records the error, so the last known certificate keeps driving expiry alerts.
 export function recordEndpointCheck(db: Database, id: string, check: EndpointCheck) {
+  // Only deployments compare fingerprints; monitored endpoints have no column for it.
+  const fields = { ...check, fingerprint: undefined };
   return db
     .update(monitoredEndpoints)
-    .set({ ...check, checkedAt: new Date() })
+    .set({ ...fields, checkedAt: new Date() })
     .where(eq(monitoredEndpoints.id, id));
 }

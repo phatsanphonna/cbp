@@ -1,8 +1,16 @@
 import { expect, test } from 'bun:test';
+import { X509Certificate } from 'node:crypto';
 import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { createServer } from 'node:tls';
-import { checkEndpoint } from './endpoint-check.js';
+import { checkEndpoint, isLoopbackEndpoint } from './endpoint-check.js';
 import { generateSelfSignedCertificate } from './self-signed-certificate.js';
+
+test('recognizes endpoints the web server cannot probe for another host', () => {
+  for (const endpoint of ['localhost:443', '127.0.0.1:443', '[::1]:8443'])
+    expect(isLoopbackEndpoint(endpoint)).toBe(true);
+  for (const endpoint of ['web.example.com:443', '10.127.0.1:443', '127.example.com:443'])
+    expect(isLoopbackEndpoint(endpoint)).toBe(false);
+});
 
 test('reads the served certificate and reports that it is untrusted', async () => {
   const issued = await generateSelfSignedCertificate(['localhost']);
@@ -15,6 +23,10 @@ test('reads the served certificate and reports that it is untrusted', async () =
       issued.metadata.validUntil.getTime() - (issued.metadata.validUntil.getTime() % 1000),
     );
     expect(result.error).toStartWith('Untrusted: ');
+    // Same form as the agent reports, so Ansible deployments compare against it.
+    expect('fingerprint' in result && result.fingerprint).toBe(
+      new X509Certificate(issued.metadata.fullchain).fingerprint256.replaceAll(':', '').toLowerCase(),
+    );
   } finally {
     server.close();
   }

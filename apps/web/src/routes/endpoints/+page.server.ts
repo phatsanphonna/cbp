@@ -1,6 +1,7 @@
 import {
   addMonitoredEndpoint,
   findMonitoredEndpoint,
+  listAnsibleEndpoints,
   listDeploymentEndpoints,
   listMonitoredEndpoints,
   recordEndpointCheck,
@@ -12,7 +13,11 @@ import { assetViewer, hasPermission } from '#lib/server/access-control.js';
 import { getDatabase } from '#lib/server/database.js';
 import { dateFormatter } from '#lib/server/date-formatter.js';
 import { parseEndpoint } from '#lib/server/deployment-actions.js';
-import { checkEndpoint } from '#lib/server/endpoint-check.js';
+import {
+  checkAnsibleEndpoint,
+  checkEndpoint,
+  isLoopbackEndpoint,
+} from '#lib/server/endpoint-check.js';
 import { normalizeHostAddress } from '#lib/server/host-address.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -45,6 +50,7 @@ export const load: PageServerLoad = async ({ cookies, locals }) => {
       ...monitored.map((row) => ({
         key: `monitored:${row.id}`,
         monitoredId: row.id as string | null,
+        checkId: row.id as string | null,
         source: 'Monitored',
         endpoint: row.endpoint,
         detail: row.serverName ?? '',
@@ -64,6 +70,10 @@ export const load: PageServerLoad = async ({ cookies, locals }) => {
       ...deployed.map((row) => ({
         key: `deployment:${row.id}`,
         monitoredId: null,
+        checkId:
+          row.method === 'Ansible' && row.hostName && !isLoopbackEndpoint(row.endpoint)
+            ? row.id
+            : null,
         source: `${row.method} deployment`,
         endpoint: row.endpoint,
         detail: row.hostName ?? '',
@@ -84,11 +94,16 @@ export const load: PageServerLoad = async ({ cookies, locals }) => {
   };
 };
 
-async function checkNow(id: string) {
+async function checkNow(id: string, viewer: ReturnType<typeof assetViewer>) {
   const db = getDatabase();
   const row = await findMonitoredEndpoint(db, id);
-  if (!row) return false;
-  await recordEndpointCheck(db, id, await checkEndpoint(row.endpoint, row.serverName));
+  if (row) {
+    await recordEndpointCheck(db, id, await checkEndpoint(row.endpoint, row.serverName));
+    return true;
+  }
+  const [target] = await listAnsibleEndpoints(db, viewer, id);
+  if (!target) return false;
+  await checkAnsibleEndpoint(db, target);
   return true;
 }
 
@@ -116,14 +131,15 @@ export const actions: Actions = {
     const added = await addMonitoredEndpoint(getDatabase(), parsed.endpoint, name.serverName);
     if (!added) return fail(409, { message: `${label} is already monitored.` });
     locals.auditTargetId = added.id;
-    await checkNow(added.id);
+    await checkNow(added.id, assetViewer(locals.user));
     return { success: `Monitoring ${label}.` };
   },
   check: async ({ request, locals }) => {
     const id = endpointId(await request.formData());
     if (!id) return fail(400, { message: 'Choose an endpoint to check.' });
     locals.auditTargetId = id;
-    if (!(await checkNow(id))) return fail(404, { message: 'This endpoint was removed.' });
+    if (!(await checkNow(id, assetViewer(locals.user))))
+      return fail(404, { message: 'This endpoint was removed.' });
     return { success: 'Endpoint checked.' };
   },
   remove: async ({ request, locals }) => {
