@@ -11,6 +11,7 @@ import {
   claimRenewal,
   findIssuedCertificate,
   findRenewalKey,
+  findRenewalSource,
   listRenewals,
   recordRenewalFailure,
   setAutoRenew,
@@ -68,6 +69,7 @@ test.skipIf(!databaseURL)(
           fingerprint: original.fingerprint,
           retryAt: attempt.retryAt,
           encryptedKey: 'encrypted key',
+          dnsRenewalApproved: true,
         }),
       ).toBe(true);
       expect((await status())?.lastError).toBeNull();
@@ -76,6 +78,7 @@ test.skipIf(!databaseURL)(
         await findIssuedCertificate(db, [...renewed.sans, 'extra.example.com']),
       ).toBeUndefined();
       expect(await findRenewalKey(db, id, renewed.fullchain)).toBe('encrypted key');
+      expect((await findRenewalSource(db, id))?.dnsRenewalApproved).toBe(true);
       expect(await updateCertificateChain(db, id, original)).toBe(true);
       expect(await findRenewalKey(db, id, original.fullchain)).toBeNull();
       const [renewedVersion, originalVersion] = await listCertificateVersions(db, id);
@@ -88,6 +91,7 @@ test.skipIf(!databaseURL)(
 
       expect(await updateCertificateChain(db, id, renewed, renewedVersion.id)).toBe(true);
       expect(await findRenewalKey(db, id, renewed.fullchain)).toBe('encrypted key');
+      expect((await findRenewalSource(db, id))?.dnsRenewalApproved).toBe(false);
       const afterRestore = await listCertificateVersions(db, id);
       expect(afterRestore.map((version) => version.fullchain)).toEqual([
         original.fullchain,

@@ -2,6 +2,7 @@ import {
   BETTER_AUTH_SECRET,
   CBP_ACME_DIRECTORY_URL,
   CBP_ACME_ISSUER,
+  CBP_CLOUDFLARE_API_TOKEN,
   CBP_LETS_ENCRYPT_EMAIL,
 } from '$app/env/private';
 import { createPrivateKey, X509Certificate } from 'node:crypto';
@@ -20,11 +21,12 @@ import {
   saveAcmeChallenge,
 } from '@cbp/database/renewals';
 import { parseCertificateChain } from './certificate-chain.js';
+import { createTxtRecord } from './cloudflare-dns.js';
 import { getDatabase } from './database.js';
 import { decryptSecret, encryptSecret } from './encrypted-secret.js';
 import { saveCredential, savedCredentialsAvailable } from './deployment-secrets.js';
 import { autoDeployRenewal } from './auto-deploy.js';
-import { letsEncryptNames } from './renewal-names.js';
+import { letsEncryptNames, requiresDnsChallenge } from './renewal-names.js';
 import {
   renewSelfSignedCertificate,
   selfSignedCertificateNames,
@@ -38,6 +40,7 @@ export const acmeIssuer = CBP_ACME_ISSUER?.trim() || "Let's Encrypt";
 export const renewalAvailable = Boolean(email && (BETTER_AUTH_SECRET?.length ?? 0) >= 32);
 export const selfSignedRenewalAvailable = (BETTER_AUTH_SECRET?.length ?? 0) >= 32;
 export const acmeToken = /^[A-Za-z0-9_-]{22,128}$/;
+const cloudflareToken = CBP_CLOUDFLARE_API_TOKEN?.trim();
 const provider = 'letsencrypt';
 const accountContext = 'cbp/letsencrypt/account/v1';
 export const renewalKeyContext = (id: string) => 'cbp/letsencrypt/certificate/v1/' + id;
@@ -57,8 +60,17 @@ export async function issueLetsEncryptCertificate(
   domain: string,
   names: string[],
   expiresAt: Date,
+  allowDns: boolean,
 ) {
   let failure = 'Could not load the Let’s Encrypt account. Check the server secret and database.';
+  // Wildcards require DNS-01; use it for the whole order so port 80 is not needed.
+  const dns = requiresDnsChallenge(names);
+  if (dns && !allowDns) return { message: 'Sudo approval is required for DNS issuance.' };
+  if (dns && !cloudflareToken)
+    return {
+      message: 'Set CBP_CLOUDFLARE_API_TOKEN on the server to issue wildcard certificates.',
+    };
+  const removeRecords = new Map<string, () => Promise<unknown>>();
   try {
     const key = await accountKey(db);
     if (!key) return { message: failure };
@@ -78,22 +90,42 @@ export async function issueLetsEncryptCertificate(
       },
       leafKey,
     );
-    failure =
-      'Let’s Encrypt could not issue the certificate. Check DNS and public HTTP access on port 80 for every hostname.';
+    failure = dns
+      ? 'Let’s Encrypt could not issue the certificate. Check that Cloudflare hosts the DNS for every hostname.'
+      : 'Let’s Encrypt could not issue the certificate. Check DNS and public HTTP access on port 80 for every hostname.';
     const fullchain = await client.auto({
       csr,
       email,
       termsOfServiceAgreed: true,
-      challengePriority: ['http-01'],
+      challengePriority: [dns ? 'dns-01' : 'http-01'],
       skipChallengeVerification: true,
-      challengeCreateFn: async (_authz, { type, token }, authorization) => {
+      challengeCreateFn: async (authz, { type, token }, authorization) => {
+        if (dns) {
+          if (type !== 'dns-01') throw new Error('Expected a DNS-01 challenge');
+          const name = `_acme-challenge.${authz.identifier.value}`;
+          try {
+            const remove = await createTxtRecord(cloudflareToken!, name, authorization);
+            removeRecords.set(authorization, remove);
+          } catch (error) {
+            if (error instanceof Error && error.message.startsWith('Cloudflare:'))
+              failure = error.message;
+            throw error;
+          }
+          // shortcut: fixed wait for Cloudflare to publish; poll its nameservers if validation flakes.
+          await Bun.sleep(20_000);
+          return;
+        }
         if (type !== 'http-01' || !token || !acmeToken.test(token)) {
           throw new Error('Invalid HTTP-01 challenge');
         }
         await saveAcmeChallenge(db, token, authorization, expiresAt);
       },
-      challengeRemoveFn: async (_authz, { token }) => {
-        if (token) await removeAcmeChallenge(db, token);
+      challengeRemoveFn: async (_authz, { type, token }, authorization) => {
+        if (type === 'dns-01') {
+          await removeRecords
+            .get(authorization)?.()
+            .catch(() => console.error('Could not delete an ACME TXT record from Cloudflare'));
+        } else if (token) await removeAcmeChallenge(db, token);
       },
     });
 
@@ -130,7 +162,7 @@ export async function renewDueCertificate() {
   await renewDueSelfSigned(db);
 }
 
-export async function renewCertificateNow(id: string, privateKeyOverride?: string) {
+export async function renewCertificateNow(id: string, allowDns: boolean, privateKeyOverride?: string) {
   const db = getDatabase();
   const source = await findRenewalSource(db, id);
   if (!source) return { ok: false as const, status: 404, message: 'Certificate not found.' };
@@ -172,14 +204,17 @@ export async function renewCertificateNow(id: string, privateKeyOverride?: strin
       status: 503,
       message: 'Configure Let’s Encrypt on the server first.',
     };
-  if (!letsEncryptNames(source.domain, source.fullchain, acmeIssuer))
+  const names = letsEncryptNames(source.domain, source.fullchain, acmeIssuer);
+  if (!names)
     return {
       ok: false as const,
       status: 400,
       message:
-        'This certificate needs a valid Let’s Encrypt fullchain with non-wildcard DNS names.',
+        'This certificate needs a valid Let’s Encrypt fullchain with only DNS names.',
     };
-  const renewal = await renewDueLetsEncrypt(db, id);
+  if (requiresDnsChallenge(names) && !allowDns)
+    return { ok: false as const, status: 403, message: 'Sudo is required for wildcard renewal.' };
+  const renewal = await renewDueLetsEncrypt(db, id, allowDns);
   return renewal
     ? { ok: true as const, warning: renewal.warning }
     : {
@@ -189,7 +224,7 @@ export async function renewCertificateNow(id: string, privateKeyOverride?: strin
       };
 }
 
-async function renewDueLetsEncrypt(db: ReturnType<typeof getDatabase>, certificateId?: string) {
+async function renewDueLetsEncrypt(db: ReturnType<typeof getDatabase>, certificateId?: string, allowDns = false) {
   const certificate = await claimRenewal(
     db,
     'letsencrypt',
@@ -200,15 +235,21 @@ async function renewDueLetsEncrypt(db: ReturnType<typeof getDatabase>, certifica
   if (!certificate) return false;
 
   let failure =
-    'This certificate needs a Let’s Encrypt fullchain with only non-wildcard DNS names.';
+    'This certificate needs a Let’s Encrypt fullchain with only DNS names.';
   try {
     const names = letsEncryptNames(certificate.domain, certificate.fullchain, acmeIssuer);
     if (!names) return false;
+    const approved = certificateId ? allowDns : certificate.dnsRenewalApproved;
+    if (requiresDnsChallenge(names) && !approved) {
+      failure = 'A sudo user must renew this wildcard once to approve automatic DNS issuance.';
+      return false;
+    }
     const issued = await issueLetsEncryptCertificate(
       db,
       certificate.domain,
       names,
       certificate.retryAt,
+      approved,
     );
     if (!issued.metadata) {
       failure = issued.message;
@@ -225,6 +266,7 @@ async function renewDueLetsEncrypt(db: ReturnType<typeof getDatabase>, certifica
       fingerprint: certificate.fingerprint,
       retryAt: certificate.retryAt,
       encryptedKey: encryptSecret(issued.privateKey, renewalKeyContext(certificate.id)),
+      dnsRenewalApproved: requiresDnsChallenge(names) && approved,
     });
     if (result === 'changed' || result === 'duplicate' || !result) return false;
     failure = '';

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { SubjectAlternativeNameExtension, X509CertificateGenerator } from '@peculiar/x509';
-import { http01Names, letsEncryptNames, readIssuanceNames } from './renewal-names.js';
+import { acmeNames, letsEncryptNames, readIssuanceNames, requiresDnsChallenge } from './renewal-names.js';
 
 test('ACME renewal only accepts certificates from the configured issuer', async () => {
   const issuedBy = async (name: string) => {
@@ -24,24 +24,31 @@ test('ACME renewal only accepts certificates from the configured issuer', async 
   expect(letsEncryptNames('example.com', pebble, 'Pebble')).toEqual(['example.com']);
 });
 
-test('HTTP-01 preserves every DNS name in a multi-name certificate', () => {
-  expect(http01Names('WWW.example.com', ['api.example.com', 'www.example.com'])).toEqual([
+test('ACME preserves every DNS name in a multi-name certificate', () => {
+  expect(acmeNames('WWW.example.com', ['api.example.com', 'www.example.com'])).toEqual([
     'api.example.com',
     'www.example.com',
   ]);
+  expect(acmeNames('*.example.in.th', ['*.example.in.th', 'example.in.th'])).toEqual([
+    '*.example.in.th',
+    'example.in.th',
+  ]);
 });
 
-test('HTTP-01 renewal rejects a certificate if it cannot renew every identifier', () => {
+test('ACME renewal rejects a certificate if it cannot renew every identifier', () => {
   for (const unsupported of [
-    '*.example.com',
+    '*.com',
+    '*.*.example.com',
+    'a.*.example.com',
+    '*a.example.com',
     '192.0.2.1',
     '2001:db8::1',
     'localhost',
     'bad_name.example.com',
   ]) {
-    expect(http01Names('www.example.com', ['www.example.com', unsupported])).toBeNull();
+    expect(acmeNames('www.example.com', ['www.example.com', unsupported])).toBeNull();
   }
-  expect(http01Names('www.example.com', ['api.example.com'])).toBeNull();
+  expect(acmeNames('www.example.com', ['api.example.com'])).toBeNull();
 });
 
 test('issuance keeps the first hostname as the primary and requests distinct names', () => {
@@ -56,11 +63,16 @@ test('issuance rejects invalid and oversized hostname lists', () => {
     null,
     new File(['example.com'], 'hosts.txt'),
     '',
-    'example.com\n*.example.com',
+    'example.com\n*.com',
     'https://example.com',
     'example.com\n192.0.2.1',
     Array.from({ length: 101 }, (_, i) => i + '.example.com').join('\n'),
   ]) {
     expect(readIssuanceNames(value)).toBeNull();
   }
+});
+
+test('DNS approval applies to the whole order when any name is a wildcard', () => {
+  expect(requiresDnsChallenge(['example.test', '*.other.test'])).toBe(true);
+  expect(requiresDnsChallenge(['example.test', 'other.test'])).toBe(false);
 });

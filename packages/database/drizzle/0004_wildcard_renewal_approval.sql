@@ -1,0 +1,1 @@
+ALTER TABLE "cbp_certificates" ADD COLUMN "dns_renewal_approved" boolean DEFAULT false NOT NULL;

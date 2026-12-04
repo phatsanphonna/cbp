@@ -7,6 +7,7 @@ import ipaddress
 import json
 import os
 import re
+import shlex
 import signal
 import ssl
 import subprocess
@@ -90,8 +91,27 @@ def deploy(inventory, alias, endpoint, job, report_log, report_host, generated=N
             )
         ansible_variables = {
             "cbp_inventory_host": alias,
-            "ansible_ssh_common_args": "-o StrictHostKeyChecking=accept-new",
+            "ansible_ssh_common_args": "-o StrictHostKeyChecking=yes",
         }
+        host_key = job.get("sshHostKey")
+        if host_key is not None:
+            if not isinstance(host_key, str) or not re.fullmatch(
+                r"(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)) [A-Za-z0-9+/]{1,8192}={0,2}",
+                host_key,
+            ):
+                raise ValueError("Invalid SSH host key from CBP")
+            known_hosts = Path(directory) / "known_hosts"
+            # This file belongs to one job and trusts exactly one server key, including on custom ports.
+            known_hosts.write_text(f"* {host_key}\n", encoding="ascii")
+            ansible_variables.update({
+                "ansible_connection": "ssh",
+                "ansible_ssh_host_key_checking": True,
+                "ansible_ssh_args": (
+                    "-o StrictHostKeyChecking=yes -o ControlPath=none -o GlobalKnownHostsFile=none "
+                    "-o KnownHostsCommand=none -o VerifyHostKeyDNS=no -o UpdateHostKeys=no "
+                    f"-o UserKnownHostsFile={shlex.quote(str(known_hosts))}"
+                ),
+            })
         environment = {**os.environ, "ANSIBLE_HOST_KEY_CHECKING": "True"}
         environment.pop("CBP_ANSIBLE_TOKEN", None)
         if credentials := job.get("credentials"):
@@ -265,7 +285,7 @@ def run_playbook(
 
 
 def load_inventory(inventory):
-    if not inventory.exists():
+    if inventory is None or not inventory.exists():
         return {}
     environment = os.environ.copy()
     environment.pop("CBP_ANSIBLE_TOKEN", None)
@@ -493,11 +513,11 @@ def main():
     signal.signal(signal.SIGINT, request_shutdown)
     signal.signal(signal.SIGTERM, request_shutdown)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("inventory", type=Path)
+    parser.add_argument("inventory", type=Path, nargs="?", help="Optional inventory overrides")
     parser.add_argument(
         "--once",
         action="store_true",
-        help="Poll each configured inventory endpoint once",
+        help="Poll CBP for deployment targets once",
     )
     args = parser.parse_args()
     origin = urlsplit(os.environ.get("CBP_ANSIBLE_WEB_URL", ""))
@@ -516,7 +536,7 @@ def main():
         parser.error("Use HTTPS for CBP_ANSIBLE_WEB_URL outside loopback development.")
     if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", token):
         parser.error("Set CBP_ANSIBLE_TOKEN.")
-    inventory = args.inventory.expanduser().resolve()
+    inventory = args.inventory.expanduser().resolve() if args.inventory else None
     try:
         inventory_hosts = load_inventory(inventory)
     except (

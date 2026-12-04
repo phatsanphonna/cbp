@@ -3,6 +3,7 @@ import {
   type Connection,
   getTrustedClientAddress,
   hasTrustedTransport,
+  isPublicWorkerRequest,
 } from './trusted-transport.js';
 
 test('the Bun adapter uses forwarded transport and IP only from the trusted proxy', () => {
@@ -27,6 +28,13 @@ test('the Bun adapter uses forwarded transport and IP only from the trusted prox
     request.headers.set('x-cbp-proxy-token', token);
     expect(hasTrustedTransport(connection)).toBe(true);
     expect(getTrustedClientAddress(connection)).toBe('192.0.2.2');
+    for (const route of ['/api/internal/ansible', '/api/internal/controller/check-in']) {
+      expect(isPublicWorkerRequest(connection, route)).toBe(true);
+      expect(isPublicWorkerRequest({ ...connection, platform: { server: { url } } as Connection['platform'] }, route)).toBe(true);
+      expect(isPublicWorkerRequest({ ...connection, request: new Request(url) }, route)).toBe(true);
+      expect(isPublicWorkerRequest({ ...connection, platform: { ...platform, workerListener: true } as Connection['platform'] }, route)).toBe(false);
+    }
+    expect(isPublicWorkerRequest(connection, '/signin')).toBe(false);
   } finally {
     if (original === undefined) delete process.env[key];
     else process.env[key] = original;

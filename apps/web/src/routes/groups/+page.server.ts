@@ -1,3 +1,4 @@
+import { withAccessChange } from '#lib/server/access-change.js';
 import {
   createAccessGroup,
   listAccessGroups,
@@ -19,10 +20,6 @@ import {
 import type { Actions, PageServerLoad } from './$types';
 
 const membershipError = 'You can only change membership of groups whose permissions you hold.';
-
-async function findGroup(id: number) {
-  return (await listAccessGroups(getDatabase())).find((group) => group.id === id);
-}
 
 const allowedPermissions = new Set<string>(accessPermissions.map(({ key }) => key));
 
@@ -96,14 +93,16 @@ export const actions: Actions = {
     }
     const userIds = [...new Set(submitted)];
     event.locals.auditTargetId = String(id);
-    const group = await findGroup(id);
-    if (group && !canChangeGroupMembership(event.locals.user, [group]))
-      return fail(403, { message: membershipError });
-    const result = await setAccessGroupMembers(getDatabase(), id, userIds);
-    if (result === 'missing') return fail(404, { message: 'That group no longer exists.' });
-    if (result === 'invalid-users')
-      return fail(400, { message: 'One or more selected users no longer exist.' });
-    return { success: 'Group members updated.' };
+    return withAccessChange(event.locals.user!.id, 'groups.manage', async (db, actor) => {
+      const group = (await listAccessGroups(db)).find((row) => row.id === id);
+      if (group && !canChangeGroupMembership(actor, [group]))
+        return fail(403, { message: membershipError });
+      const result = await setAccessGroupMembers(db, id, userIds);
+      if (result === 'missing') return fail(404, { message: 'That group no longer exists.' });
+      if (result === 'invalid-users')
+        return fail(400, { message: 'One or more selected users no longer exist.' });
+      return { success: 'Group members updated.' };
+    });
   },
   savePermissions: async (event) => {
     if (!hasTrustedTransport(event))
@@ -121,12 +120,14 @@ export const actions: Actions = {
     }
     event.locals.auditTargetId = String(groupId);
     const permissions = submitted.includes('sudo') ? ['sudo'] : [...new Set(submitted)];
-    const group = await findGroup(groupId);
-    if (group && !canChangeSudoGrant(event.locals.user, group.permissions, permissions))
-      return fail(403, { message: 'Only a sudo user can grant or revoke sudo.' });
-    const saved = await setAccessGroupPermissions(getDatabase(), groupId, permissions);
-    if (!saved) return fail(404, { message: 'That group no longer exists.' });
-    return { success: 'Group permissions updated.' };
+    return withAccessChange(event.locals.user!.id, 'permissions.manage', async (db, actor) => {
+      const group = (await listAccessGroups(db)).find((row) => row.id === groupId);
+      if (group && !canChangeSudoGrant(actor, group.permissions, permissions))
+        return fail(403, { message: 'Only a sudo user can grant or revoke sudo.' });
+      const saved = await setAccessGroupPermissions(db, groupId, permissions);
+      if (!saved) return fail(404, { message: 'That group no longer exists.' });
+      return { success: 'Group permissions updated.' };
+    });
   },
   remove: async (event) => {
     if (!hasTrustedTransport(event))
@@ -134,12 +135,14 @@ export const actions: Actions = {
     const id = readId((await event.request.formData()).get('id'));
     if (!id) return fail(400, { message: 'Choose a valid group.' });
     event.locals.auditTargetId = String(id);
-    const group = await findGroup(id);
-    // Removing a group revokes its permissions from every member.
-    if (group?.members.length && !canChangeGroupMembership(event.locals.user, [group]))
-      return fail(403, { message: membershipError });
-    if (!(await removeAccessGroup(getDatabase(), id)))
-      return fail(404, { message: 'That group no longer exists.' });
-    return { success: 'Group removed.' };
+    return withAccessChange(event.locals.user!.id, 'groups.manage', async (db, actor) => {
+      const group = (await listAccessGroups(db)).find((row) => row.id === id);
+      // Removing a group revokes its permissions from every member.
+      if (group?.members.length && !canChangeGroupMembership(actor, [group]))
+        return fail(403, { message: membershipError });
+      if (!(await removeAccessGroup(db, id)))
+        return fail(404, { message: 'That group no longer exists.' });
+      return { success: 'Group removed.' };
+    });
   },
 };

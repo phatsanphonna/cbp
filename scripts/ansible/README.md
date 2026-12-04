@@ -23,6 +23,12 @@ You don't need an inventory file. For each Ansible host linked in CBP, the runne
 
 CBP decides which address receives the SSH login. Someone with **Manage hosts**, **Manage deployments**, and **Manage credentials** can register their own server, bind or select a saved credential, and capture its password, so grant that combination only to people you trust with those passwords. The runner claims jobs for every Ansible host, so run only one runner per web app.
 
+## Verify SSH host keys before deployment
+
+On the server console, read the public key from `/etc/ssh/ssh_host_ed25519_key.pub` (or obtain the verified RSA or ECDSA public key from its administrator). In CBP, open **Hosts**, select the Ansible host, and use **SSH host public key** to save it. This requires Sudo and a trusted connection.
+
+The runner fetches the current key when it claims a job and builds a temporary SSH trust file for that job. If the server presents a different key, SSH rejects the connection. After a rebuild, verify the replacement key and save it on the same host page. Hosts without a web key continue using the runner’s existing SSH trust configuration. Upgrade both web and runner before relying on web-managed keys.
+
 ## Override a host
 
 To use other paths, another address, or an SSH key, add the host to `inventory.yml`. An entry matches when its alias or `ansible_host` equals the host name, hostname, FQDN, or last reported address in CBP, and it replaces the generated settings, so include both certificate paths. The runner reloads the file every five seconds. The playbook creates missing parent directories and installs the chain as root mode 0644 and the key as root mode 0600.
@@ -58,7 +64,7 @@ docker compose -f compose.yaml -f compose.https.yaml --profile ansible up -d --b
 docker compose -f compose.yaml -f compose.https.yaml --profile ansible logs --tail=50 ansible
 ```
 
-The Ansible service uses the web container’s private loopback endpoint. Its SSH connections go to the hosts in your inventory, and its named volume keeps SSH host keys across container rebuilds. The local WSL runner and the Compose service each claim jobs independently. Stop the local runner when switching it to the Compose service for the same web app.
+The Ansible service uses the web container’s private loopback endpoint. Its SSH connections go to the targets returned by CBP. The local WSL runner and the Compose service each claim jobs independently. Stop the local runner when switching it to the Compose service for the same web app.
 
 ## Run the worker directly
 
@@ -71,9 +77,9 @@ export CBP_ANSIBLE_WEB_URL=http://127.0.0.1:5173
 read -rsp 'CBP Ansible token: ' CBP_ANSIBLE_TOKEN
 printf '\n'
 export CBP_ANSIBLE_TOKEN
-python3 scripts/ansible/runner.py ~/ansible-lab/inventory.yml
+python3 scripts/ansible/runner.py
 ```
 
-For password authentication, install `sshpass` on the runner and enter both the SSH password and the root `su` password in CBP's **Deploy** dialog. The runner automatically accepts and saves a host's first SSH key; changed host keys are still rejected. The runner uses these credentials for jobs in that submission. Select hosts that use the same credentials, or submit separate deployments.
+For password authentication, install `sshpass` on the runner and enter both the SSH password and the root `su` password in CBP's **Deploy** dialog. The runner uses these credentials for jobs in that submission. Select hosts that use the same credentials, or submit separate deployments.
 
 Select **Deploy** on the certificate page. Choose **Ansible** if the dialog offers a choice, select the hosts, and provide the matching private key. CBP displays progress on the deployment page. The playbook validates Nginx, reloads it after changes, and checks that the local TLS listener serves the expected certificate with a trusted chain and matching hostname. If validation or verification fails after installation starts, the playbook attempts to restore and reload the previous pair. If rollback cannot complete, inspect Nginx and the root-only `cbp-nginx-*` backup directory under the target's temporary directory.

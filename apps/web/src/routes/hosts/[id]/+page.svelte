@@ -19,6 +19,7 @@
   import FormSelect from '#lib/components/svelte/form-select.svelte';
   import { notifyFormResult } from '#lib/components/svelte/form-feedback.js';
   import { Field, FieldLabel } from '#lib/components/ui/field/index.ts';
+  import { Input } from '#lib/components/ui/input/index.ts';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import { Badge } from '#lib/components/ui/badge/index.ts';
@@ -234,6 +235,21 @@
         </dd>
       </div>
     </dl>
+    {#if host.ansibleManaged && data.canSetSshHostKey}
+      <form method="POST" action="?/saveSshHostKey" class="grid gap-3 border-t p-4" use:enhance>
+        <Field>
+          <FieldLabel for="ssh-host-key">SSH host public key</FieldLabel>
+          <p id="ssh-key-help" class="text-xs text-muted-foreground">
+            Copy the verified public host key from the server console. Saving a replacement applies to the next Ansible job.
+          </p>
+          <Input id="ssh-host-key" name="sshHostKey" value={host.sshHostKey ?? ''}
+            placeholder="ssh-ed25519 AAAA…" maxlength={8192} required aria-describedby="ssh-key-help" />
+        </Field>
+        <Button type="submit" size="sm" variant="outline" class="justify-self-start">Save host key</Button>
+        {#if form?.sshKeyError}<p role="alert">{form.sshKeyError}</p>{/if}
+        {#if form?.sshKeyMessage}<p role="status">{form.sshKeyMessage}</p>{/if}
+      </form>
+    {/if}
     {#if data.canManageCredentials && (host.ansibleManaged || data.credentials.bound)}
       <section class="grid gap-3 border-t p-4" aria-labelledby="ansible-credential-heading">
         <div class="grid gap-2">

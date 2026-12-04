@@ -29,7 +29,8 @@ const run = controllerPost(
       return 400;
     const worker = { method: 'Ansible', endpoint } as const;
     if (operation === 'claim') {
-      const job = await claimDeployment(db, hostId, worker, (row, collectHostFacts) => ({
+      const job = await claimDeployment(db, hostId, worker, (row, collectHostFacts, sshHostKey) => ({
+        sshHostKey,
         id: row.id,
         fullchain: row.fullchain,
         collectHostFacts,

@@ -1,0 +1,1 @@
+ALTER TABLE "cbp_hosts" ADD COLUMN "ssh_host_key" text;

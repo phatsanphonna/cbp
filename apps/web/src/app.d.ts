@@ -4,6 +4,10 @@ declare global {
       message: string;
     }
 
+    interface Platform {
+      workerListener?: boolean;
+    }
+
     interface Locals {
       user: {
         id: string;

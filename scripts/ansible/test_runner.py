@@ -1,5 +1,6 @@
 """Run with: python3 -m unittest discover scripts/ansible"""
 
+import json
 import ssl
 import tempfile
 import unittest
@@ -56,17 +57,45 @@ class ResolveTargetsTest(unittest.TestCase):
 
     def test_inventory_file_is_optional_but_must_parse(self):
         with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(runner.load_inventory(None), {})
             inventory = Path(directory) / "inventory.yml"
             self.assertEqual(runner.load_inventory(inventory), {})
             inventory.write_text("all: [broken", encoding="utf-8")
             with self.assertRaises(Exception):
                 runner.load_inventory(inventory)
 
+    def test_web_pin_is_private_to_each_job(self):
+        job = {"fullchain": ssl.DER_cert_to_PEM_cert(b"test"), "privateKey": "key",
+               "sshHostKey": "ssh-ed25519 AAAA"}
+        files = []
+        def inspect(inventory, alias, variables_file, environment, *_):
+            variables = json.loads(variables_file.read_text())
+            known_hosts = variables_file.parent / "known_hosts"
+            files.append(known_hosts)
+            self.assertEqual(known_hosts.read_text(), "* ssh-ed25519 AAAA\n")
+            args = variables["ansible_ssh_args"]
+            self.assertIn(f"UserKnownHostsFile={known_hosts}", args)
+            self.assertIn("GlobalKnownHostsFile=none", args)
+            self.assertIn("ControlPath=none", args)
+            self.assertIn("StrictHostKeyChecking=yes", args)
+            return True
+
+        with mock.patch.object(runner, "run_playbook", inspect):
+            self.assertTrue(runner.deploy(None, "cbp_x", "example.test:443", job, print, print,
+                                          {"ansible_host": "example.test"})[0])
+        self.assertFalse(files[0].exists())
+        job["sshHostKey"] += "\n* ssh-ed25519 AAAA"
+        with self.assertRaises(ValueError):
+            runner.deploy(None, "cbp_x", "example.test:443", job, print, print)
+
     def test_deploy_gives_ansible_the_generated_host(self):
         generated = runner.generate_variables("10.0.0.5", "app.example.com", 443)
         seen = {}
 
-        def fake_playbook(inventory, alias, *_):
+        def fake_playbook(inventory, alias, variables_file, environment, *_):
+            variables = json.loads(variables_file.read_text())
+            self.assertEqual(variables["ansible_ssh_common_args"], "-o StrictHostKeyChecking=yes")
+            self.assertEqual(environment["ANSIBLE_HOST_KEY_CHECKING"], "True")
             seen.update(runner.load_inventory(inventory)[alias])
             return True
 

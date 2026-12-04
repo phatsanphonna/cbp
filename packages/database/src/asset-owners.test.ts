@@ -4,7 +4,7 @@ import { eq, inArray } from 'drizzle-orm';
 import { addAssetOwner, canAccessAsset, setAssetOwners, visibleAssetIds } from './asset-owners.js';
 import { user } from './auth-schema.js';
 import { openDatabase } from './index.js';
-import { listCertificates, listHosts, removeCertificate } from './inventory.js';
+import { listCertificates, listHosts, registerHost, removeCertificate } from './inventory.js';
 import {
   assetAccess,
   assetOwners,
@@ -49,9 +49,13 @@ test.skipIf(!databaseURL)('owners limit who sees certificates, hosts, and creden
         ({ id }) => id === certificateId,
       );
 
-    // Unowned assets stay visible to everyone.
-    expect(await seesCertificate(as(stranger))).toBe(true);
-    expect(await canAccessAsset(db, 'credential', credentialId, as(stranger))).toBe(true);
+    const failedName = randomUUID();
+    await expect(registerHost(db, { name: failedName }, randomUUID())).rejects.toThrow();
+    expect((await listHosts(db)).some((host) => host.name === failedName)).toBe(false);
+
+    // Missing ownership is private, including when a Vault write has no database record.
+    expect(await seesCertificate(as(stranger))).toBe(false);
+    expect(await canAccessAsset(db, 'credential', credentialId, as(stranger))).toBe(false);
 
     expect(
       await setAssetOwners(db, 'certificate', certificateId, [owner], [groupId], false, false),
@@ -95,6 +99,13 @@ test.skipIf(!databaseURL)('owners limit who sees certificates, hosts, and creden
     expect(await setAssetOwners(db, 'credential', createdId, [stranger], [], false, false)).toBe(
       'saved',
     );
+
+    await db.delete(user).where(eq(user.id, owner));
+    expect(await hostIds(as(stranger))).not.toContain(hostId);
+    expect(await canAccessAsset(db, 'host', hostId, as(stranger))).toBe(false);
+    await db.delete(userGroups).where(eq(userGroups.id, groupId));
+    expect(await seesCertificate(as(stranger))).toBe(false);
+    expect(await canAccessAsset(db, 'credential', credentialId, as(stranger))).toBe(true);
 
     expect(await removeCertificate(db, certificateId)).toBe(true);
     expect(

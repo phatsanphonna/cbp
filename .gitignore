@@ -19,3 +19,6 @@ agent
 agent.exe
 __pycache__
 /pebble-root.pem
+/cbp-*.sql
+/vault-tls/
+/.cbp-vault-tls.*/

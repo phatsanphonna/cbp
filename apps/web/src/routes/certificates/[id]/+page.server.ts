@@ -283,7 +283,7 @@ async function renewNow(event: RequestEvent) {
       privateKey = key.pem;
     }
   }
-  const result = await renewCertificateNow(params.id, privateKey);
+  const result = await renewCertificateNow(params.id, hasPermission(locals.user, 'sudo'), privateKey);
   if (!result.ok) return fail(result.status, { renewalError: result.message });
   locals.auditTargetId = params.id;
   return {

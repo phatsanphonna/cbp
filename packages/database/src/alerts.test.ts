@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { expiryLevel, reconcileAlerts } from './alerts.js';
+import { listAlerts } from './inventory.js';
 import { openDatabase } from './index.js';
 import { alerts, certificates, deployments, monitoredEndpoints } from './inventory-schema.js';
 
@@ -77,6 +78,8 @@ test.skipIf(!databaseURL)('expiring endpoints raise an alert that resolves once 
 
     await reconcileAlerts(db);
     expect(await open()).toMatchObject({ severity: 'Critical', resolvedAt: null });
+    const visible = await listAlerts(db, true, { userId: randomUUID(), groupIds: [] });
+    expect(visible.some((row) => row.targetId === endpoint.id)).toBe(true);
 
     await db
       .update(monitoredEndpoints)

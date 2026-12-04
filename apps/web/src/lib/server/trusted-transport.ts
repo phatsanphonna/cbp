@@ -24,6 +24,12 @@ function trustedProxy({ url, request }: Connection) {
   );
 }
 
+export function isPublicWorkerRequest(connection: Connection, route: string | null, dev = false) {
+  if (!route?.startsWith('/api/internal/')) return false;
+  if (dev) return isDirectHttps(connection) || trustedProxy(connection);
+  return !connection.platform?.workerListener;
+}
+
 export function hasTrustedTransport(connection: Connection) {
   const { url, request, platform, getClientAddress } = connection;
   if (url.protocol === 'https:')

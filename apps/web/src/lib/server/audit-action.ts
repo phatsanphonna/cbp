@@ -33,6 +33,7 @@ const actionLabels: Record<string, Record<string, string>> = {
     ping: 'Ping host',
     remove: 'Remove host',
     bindCredential: 'Bind Ansible credential',
+    saveSshHostKey: 'Set Ansible SSH host key',
   },
   '/ansible-credentials': {
     create: 'Create Ansible credential',

@@ -29,6 +29,20 @@
       "when": 1796031931114,
       "tag": "0003_monitored_endpoint_server_name",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796369399637,
+      "tag": "0004_wildcard_renewal_approval",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796369974120,
+      "tag": "0005_ansible_ssh_host_key",
+      "breakpoints": true
     }
   ]
 }

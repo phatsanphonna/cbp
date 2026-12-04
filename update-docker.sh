@@ -8,7 +8,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 # Compose passes HTTP(S)_PROXY and NO_PROXY to builds and the web app, from this shell or .env.
 shell_proxy=${HTTPS_PROXY:-${https_proxy:-${HTTP_PROXY:-${http_proxy:-}}}}
 if [[ -n $shell_proxy ]] && ! grep -Eq '^HTTPS?_PROXY=.+' .env; then
-  printf 'Using the proxy from this shell (%s). Add HTTP_PROXY, HTTPS_PROXY and NO_PROXY to .env\n' "$shell_proxy"
+  printf 'Using the proxy from this shell. Add HTTP_PROXY, HTTPS_PROXY and NO_PROXY to .env\n'
   printf 'so updates also work without it, for example under sudo.\n'
 fi
 

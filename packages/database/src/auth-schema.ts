@@ -43,7 +43,7 @@ export function listAuthUsers(database: ReturnType<typeof openDatabase>) {
 }
 
 export function removeAuthUser(
-  database: ReturnType<typeof openDatabase>,
+  database: Pick<ReturnType<typeof openDatabase>, 'transaction'>,
   actorId: string,
   targetId: string,
 ) {

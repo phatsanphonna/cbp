@@ -260,7 +260,8 @@
             ></textarea>
             <FieldDescription id="issuance-hostnames-help">
               Enter one public DNS hostname per line. Each hostname must forward
-              <code>/.well-known/acme-challenge/</code> on port 80 to this app.
+              <code>/.well-known/acme-challenge/</code> on port 80 to this app. Wildcard orders require Sudo and use
+              Cloudflare DNS validation for every name in the order.
             </FieldDescription>
           </Field>
           {#if !data.renewalAvailable}

@@ -3,7 +3,11 @@ import { isIP } from 'node:net';
 
 const dnsLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
-export function http01Names(domain: string, sans: string[]) {
+export function requiresDnsChallenge(names: string[]) {
+  return names.some((name) => name.startsWith('*.'));
+}
+
+export function acmeNames(domain: string, sans: string[]) {
   const names = [...new Set((sans.length ? sans : [domain]).map((name) => name.toLowerCase()))];
   return names.includes(domain.toLowerCase()) &&
     names.every(
@@ -11,7 +15,11 @@ export function http01Names(domain: string, sans: string[]) {
         name.length <= 253 &&
         !isIP(name) &&
         name.includes('.') &&
-        name.split('.').every((label) => dnsLabel.test(label)),
+        // A wildcard may only be the whole first label, above at least a two-label domain.
+        name
+          .replace(/^\*\.(?=[^.]+\.)/, '')
+          .split('.')
+          .every((label) => dnsLabel.test(label)),
     )
     ? names.sort()
     : null;
@@ -28,7 +36,7 @@ export function letsEncryptNames(
     if (!leaf.issuer.includes(issuer)) return null;
     const sans = leaf.subjectAltName?.split(', ') ?? [];
     if (sans.some((name) => !name.startsWith('DNS:'))) return null;
-    return http01Names(
+    return acmeNames(
       domain,
       sans.map((name) => name.slice(4)),
     );
@@ -45,6 +53,6 @@ export function readIssuanceNames(value: FormDataEntryValue | null) {
     .filter(Boolean);
   const domain = entries[0]?.toLowerCase();
   if (!domain || entries.length > 100) return null;
-  const names = http01Names(domain, entries);
+  const names = acmeNames(domain, entries);
   return names && { domain, names };
 }

@@ -7,7 +7,6 @@ import { getDatabase } from '#lib/server/database.js';
 import { readCertificateChain } from '#lib/server/certificate-chain.js';
 import { encryptSecret } from '#lib/server/encrypted-secret.js';
 import { assetViewer, hasPermission } from '#lib/server/access-control.js';
-import { addAssetOwner } from '@cbp/database/asset-owners';
 import { saveCredential, savedCredentialsAvailable } from '#lib/server/deployment-secrets.js';
 import { hasTrustedTransport } from '#lib/server/trusted-transport.js';
 import {
@@ -22,7 +21,7 @@ import {
   renewalKeyContext,
   selfSignedRenewalAvailable,
 } from '#lib/server/lets-encrypt.js';
-import { readIssuanceNames } from '#lib/server/renewal-names.js';
+import { readIssuanceNames, requiresDnsChallenge } from '#lib/server/renewal-names.js';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 export const load: PageServerLoad = (event) => ({
@@ -52,9 +51,12 @@ async function issueCertificate({ locals, platform, request }: RequestEvent, fie
   if (!parsed) {
     return reject(
       400,
-      'Enter 1 to 100 DNS hostnames, one per line. Use names without wildcards, URLs, or IP addresses.',
+      'Enter 1 to 100 DNS hostnames, one per line. Wildcards like *.example.com are allowed; URLs and IP addresses are not.',
     );
   }
+  const allowDns = hasPermission(locals.user, 'sudo');
+  if (requiresDnsChallenge(parsed.names) && !allowDns)
+    return reject(403, 'Sudo is required to issue wildcard certificates.');
   if (issuing)
     return reject(
       409,
@@ -78,6 +80,7 @@ async function issueCertificate({ locals, platform, request }: RequestEvent, fie
       domain,
       names,
       new Date(Date.now() + 60 * 60_000),
+      allowDns,
     );
     if (!issued.metadata) return reject(502, issued.message);
     const [saved] = await registerCertificate(db, {
@@ -85,10 +88,10 @@ async function issueCertificate({ locals, platform, request }: RequestEvent, fie
       ...issued.metadata,
       domain,
       autoRenew: true,
+      dnsRenewalApproved: requiresDnsChallenge(names) && allowDns,
       renewalKey: encryptSecret(issued.privateKey, renewalKeyContext(id)),
-    });
+    }, locals.user!.id);
     if (!saved) return reject(409, 'This certificate is already registered.');
-    await addAssetOwner(db, 'certificate', id, locals.user!.id);
   } finally {
     issuing = false;
   }
@@ -151,9 +154,8 @@ async function createSelfSignedCertificate(event: RequestEvent, fields: FormData
       autoRenew || storePrivateKey
         ? encryptSecret(generated.privateKey, selfSignedKeyContext(id))
         : null,
-  });
+  }, locals.user!.id);
   if (!saved) return reject(409, 'This certificate is already registered.');
-  await addAssetOwner(getDatabase(), 'certificate', id, locals.user!.id);
 
   let storeError: string | null = null;
   if (storePrivateKey) {
@@ -190,9 +192,8 @@ export const actions: Actions = {
     const [saved] = await registerCertificate(getDatabase(), {
       ...chain.metadata,
       domain: chain.domain,
-    });
+    }, locals.user!.id);
     if (!saved) return fail(409, { message: 'This certificate is already registered.' });
-    await addAssetOwner(getDatabase(), 'certificate', saved.id, locals.user!.id);
     locals.auditTargetId = saved.id;
     redirect(303, resolve('/certificates/[id]', { id: saved.id }));
   },

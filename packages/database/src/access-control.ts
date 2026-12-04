@@ -1,4 +1,4 @@
-import { asc, eq, inArray } from 'drizzle-orm';
+import { asc, eq, inArray, sql } from 'drizzle-orm';
 import type { openDatabase } from './index.js';
 import { user } from './auth-schema.js';
 import {
@@ -8,7 +8,21 @@ import {
   userPermissions,
 } from './inventory-schema.js';
 
-type Database = ReturnType<typeof openDatabase>;
+type Database = Omit<ReturnType<typeof openDatabase>, '$client'>;
+type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
+
+// Administrative writes are infrequent. Serialize the policy read and mutation across replicas.
+export function accessTransaction<T>(db: Database, work: (tx: Transaction) => Promise<T>) {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('cbp:access-management'))`);
+    return work(tx);
+  });
+}
+
+export async function findAccessActor(db: Database, id: string) {
+  const [account] = await db.select({ email: user.email }).from(user).where(eq(user.id, id));
+  return account && { email: account.email, permissions: await listUserPermissions(db, id) };
+}
 
 export async function listUserPermissions(db: Database, userId: string) {
   const [groupGrants, directGrants] = await Promise.all([

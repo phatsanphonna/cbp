@@ -66,6 +66,8 @@ Expect `db` and `web` to become healthy, `db-setup` to exit with code 0, and `co
 
 #### HTTPS reverse proxy
 
+Production workers use the private HTTP listener at `127.0.0.1:3001` in the web network namespace. Outside Compose, configure colocated workers to use that address. Remote workers need a dedicated restricted TLS proxy to the private listener. Keep the browser-facing proxy pointed at port 3000.
+
 Use a browser-trusted TLS certificate for `BETTER_AUTH_URL`. For Nginx running on the Docker host, create a site like the example below. Replace the domain and certificate paths, and copy the value of `CBP_TRUSTED_PROXY_TOKEN` from `.env` into the private Nginx configuration. Keep the three proxy header assignments so Nginx overwrites client-supplied values. This example assumes Nginx receives traffic directly from browsers.
 
 ```nginx
@@ -81,7 +83,7 @@ server {
     ssl_certificate /path/to/web-fullchain.pem;
     ssl_certificate_key /path/to/web-private.key;
 
-    location ^~ /api/internal/controller/ {
+    location ^~ /api/internal/ {
         return 404;
     }
 
@@ -158,7 +160,7 @@ On the certificate deployment form, **Dry run** checks the private key and targe
 Keep your existing `.env`, controller TLS files, and Compose project name. Back up the active PostgreSQL database before updating the checkout or recreating containers:
 
 ```sh
-(umask 077; docker compose exec -T db pg_dump -U cbp -d cbp > "cbp-$(date +%F-%H%M%S).sql")
+(umask 077; mkdir -p ../cbp-backups && docker compose exec -T db pg_dump -U cbp -d cbp > "../cbp-backups/cbp-$(date +%F-%H%M%S).sql")
 ```
 
 Keep a protected copy of `.env` with your backups. PostgreSQL 19 uses `/var/lib/postgresql/19/docker` inside the named volume mounted at `/var/lib/postgresql`. If the old container stored data in an anonymous volume or used a different PostgreSQL major version, restore the backup into the corrected volume or migrate the cluster with `pg_upgrade` before switching over. Keep the original volume until the restored data is verified.

@@ -157,6 +157,8 @@ export const actions: Actions = {
     const result = readAnsibleCredentials(fields);
     if (result.message) return fail(400, { message: result.message });
     const id = randomUUID();
+    const db = getDatabase();
+    await db.transaction((tx) => addAssetOwner(tx, 'credential', id, event.locals.user!.id));
     try {
       await saveCredential(
         'ansible-profile',
@@ -164,10 +166,10 @@ export const actions: Actions = {
         JSON.stringify({ name: name.trim(), credentials: result.credentials }),
       );
     } catch {
+      await db.transaction((tx) => removeAssetOwners(tx, 'credential', id));
       await Promise.allSettled([deleteSavedCredential('ansible-profile', id)]);
       return fail(503, { message: 'Could not save the credential in Vault.' });
     }
-    await addAssetOwner(getDatabase(), 'credential', id, event.locals.user!.id);
     event.locals.auditTargetId = id;
     return { success: 'Credential created.' };
   },

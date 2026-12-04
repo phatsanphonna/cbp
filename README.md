@@ -6,7 +6,7 @@ CBP is a web application for managing TLS certificates and deploying them to Lin
 
 The Compose stack runs the Bun web app, Go controller, and PostgreSQL. Use a Linux host with Docker Engine, Docker Compose, Bash, and OpenSSL. Choose direct HTTPS if the web container will serve TLS, or use a reverse proxy to serve HTTPS in front of the container.
 
-For an existing deployment, keep your `.env` and controller TLS files and back up the database before upgrading, then run `bash update-docker.sh`. [Upgrade and backup steps](apps/controller/README.md#upgrade-an-existing-deployment)
+Before upgrading, keep your `.env` and controller TLS files and back up the database. If you use bundled Vault, complete its TLS migration before running `bash update-docker.sh`. [Vault upgrade](#upgrading-vault) · [Database backup and upgrade](apps/controller/README.md#upgrade-an-existing-deployment)
 
 ### Set up
 
@@ -28,7 +28,19 @@ docker compose ps --all
 
 After pulling new code, run `bash update-docker.sh`. It rebuilds and restarts every enabled service except Vault, which keeps running and stays unsealed. Use it, or `docker compose up -d --build`, rather than `up` alone: the web healthcheck runs a script that must be in the image. With Ansible enabled, the script stops if `CBP_ANSIBLE_TOKEN` is missing.
 
+Wildcard DNS issuance and manual renewal require Sudo. A sudo user must manually renew an existing wildcard certificate once to authorize scheduled DNS renewals. Replacing or restoring its chain clears that approval.
+
+After upgrading, review ownerless hosts, certificates, and Ansible profiles with a sudo account. Assign owners or select **Everyone** for assets intended to be shared. Existing explicit sharing is preserved. Save the verified SSH public keys on the Ansible host pages before deployment ([instructions](scripts/ansible/README.md#verify-ssh-host-keys-before-deployment)).
+
 For scripted installs, pass the answers as arguments instead: `bash setup-docker.sh CONTROLLER_HOST:PORT [WEB_ORIGIN]`. This mode keeps the controller on `127.0.0.1` and does not configure direct HTTPS, profiles, or administrators; edit `.env` afterwards as described in the [Compose configuration guide](apps/controller/README.md#1-configure-the-deployment).
+
+### Refresh release pins
+
+Review multi-platform image digests when updating Dockerfile base images and the PostgreSQL image in both Compose files. Regenerate the Python wheel lock, review dependency changes, and build the amd64 and arm64 images before rollout. Packages installed with apt follow the configured Debian repositories.
+
+```sh
+printf '%s\n' 'ansible-core~=2.20.0' | uv pip compile - --upgrade --python-version 3.13 --python-platform linux --generate-hashes --only-binary :all: --default-index https://pypi.org/simple --no-header -o scripts/ansible/requirements.txt
+```
 
 ### Proxy
 
@@ -56,17 +68,19 @@ COMPOSE_PROFILES=ansible
 
 Keep an existing `CBP_ANSIBLE_TOKEN`. Then run `docker compose up -d --build`.
 
-No inventory file is needed: hosts come from CBP. Point Nginx on each host at `/etc/cbp/tls/<domain>/fullchain.pem` and `privkey.pem` in the same folder (the agent's layout; other ports than 443 add a port subfolder). To use other paths or an SSH key, add an override to `ansible-config/inventory.yml`. [Ansible runner guide](scripts/ansible/README.md)
+The runner gets targets and verified SSH host keys from CBP. On each Ansible host page, use **SSH host public key** to save the server’s public key. Point Nginx on each host at `/etc/cbp/tls/<domain>/fullchain.pem` and `privkey.pem` in the same folder (the agent's layout; other ports than 443 add a port subfolder). To use other paths or an SSH key, add an override to `ansible-config/inventory.yml`. [Ansible runner guide](scripts/ansible/README.md)
 
 ## Vault deployment secrets
 
-CBP can store temporary deployment private keys and Ansible credentials in a Vault KV v2 engine mounted at `cbp`. Compose includes an optional single-node HashiCorp Vault service. It stores data in the `cbp-vault` volume, serves its API at `http://vault:8200` on the Compose network without publishing a host port, and is started with the `vault` profile. Vault runs in its own container, so rebuilding or restarting the web app does not restart or reseal it.
+CBP can store temporary deployment private keys and Ansible credentials in a Vault KV v2 engine mounted at `cbp`. Compose includes an optional single-node HashiCorp Vault service. It stores data in the `cbp-vault` volume, serves its API at `https://vault:8200` on the Compose network without publishing a host port, and is started with the `vault` profile. Vault runs in its own container, so rebuilding or restarting the web app does not restart or reseal it.
 
 Vault is optional. Without it, deployments still work and hold each private key in web memory until a worker claims it. Saved credentials need Vault: the **Ansible credentials** page, host credential bindings, and saved certificate keys. Set `CBP_VAULT_ADDR` and `CBP_VAULT_TOKEN` together or not at all.
 
 The commands below use the base Compose file. With direct HTTPS, add `-f compose.yaml -f compose.https.yaml` to each one. Keep `--profile vault` on every later `up`, `ps`, and `logs`, or Compose leaves Vault out.
 
-Start Vault and initialize it once:
+Guided Vault setup generates a one-year TLS certificate for `vault`. For an existing installation, run `bash scripts/setup-vault-tls.sh` once and add `CBP_VAULT_CA_FILE=./vault-tls/vault.pem` to `.env`. Keep the host directory `vault-tls` mode 0700. Only Vault receives the private key mount.
+
+On a **new Vault volume**, start Vault and initialize it once:
 
 ```sh
 docker compose --profile vault up -d --build vault
@@ -79,27 +93,42 @@ Save the five unseal keys and initial root token somewhere secure and offline. R
 docker compose --profile vault exec vault vault operator unseal
 ```
 
-Log in with the initial root token when prompted, enable KV v2, install the scoped CBP policy, and create an expiring app token:
+Provision the app token inside one temporary shell. The CLI prompts for the initial root token with hidden input. Exiting the shell discards the root token from its environment.
 
 ```sh
-docker compose --profile vault exec vault vault login
-docker compose --profile vault exec vault vault secrets enable -path=cbp kv-v2
-docker compose --profile vault exec vault vault policy write cbp /vault/policies/cbp.hcl
-docker compose --profile vault exec vault vault token create -orphan -policy=cbp -ttl=720h
+docker compose --profile vault exec vault sh
+set -e
+VAULT_TOKEN=$(vault login -no-store -token-only)
+export VAULT_TOKEN
+vault secrets enable -path=cbp kv-v2
+vault policy write cbp /vault/policies/cbp.hcl
+vault token create -orphan -policy=cbp -ttl=720h
+exit
 ```
 
 Copy the generated service token into `.env` and start the full stack. Keep the token out of Git and rotate it monthly before it expires.
 
 ```dotenv
-CBP_VAULT_ADDR=http://vault:8200
+CBP_VAULT_ADDR=https://vault:8200
 CBP_VAULT_TOKEN=<generated-service-token>
+CBP_VAULT_CA_FILE=./vault-tls/vault.pem
 ```
 
 ```sh
 docker compose --profile vault up -d --build
 ```
 
-For an externally managed Vault, set its HTTPS API URL and a token with the policy below. Set both values in `.env.local` for local development or `.env` for Compose. When neither value is set, temporary deployment credentials remain in memory as before. If only one is set, deployments cannot be submitted. The Compose Vault service is a single node; protect its unseal keys, back up the `cbp-vault` volume, and unseal it after restarts.
+Verify CBP can save, use and delete a disposable credential. Confirm operators hold the unseal-key quorum needed for root-token recovery. Then open a fresh `docker compose --profile vault exec vault sh` session and revoke the initial root token. The orphan app token survives revocation.
+
+```sh
+set -e
+VAULT_TOKEN=$(vault login -no-store -token-only)
+export VAULT_TOKEN
+vault token revoke -self
+exit
+```
+
+For installations previously bootstrapped using plain `vault login`, also remove the cached `~/.vault-token` from the CLI account used for bootstrap after revocation. An external Vault can use a publicly trusted HTTPS certificate or its own CA via `CBP_VAULT_CA_FILE`.
 
 Create a dedicated Vault policy for the app token:
 
@@ -128,7 +157,11 @@ The Compose image installs this policy from `vault/cbp-policy.hcl`.
 
 If Vault logs `open /vault/config/cbp.hcl: permission denied`, the image was built from a checkout whose files are readable only by root, such as one cloned with `umask 077`. Rebuild from a Dockerfile that copies the files with `--chmod`, or run `chmod 0644 vault/*.hcl` and rebuild with `docker compose --profile vault up -d --build vault`.
 
-The web app removes temporary credentials when a worker claims a job or an administrator cancels it. It also cleans up temporary entries older than one hour, including entries left by interrupted requests. Administrators can save a private key and shared Ansible credentials per certificate, or create named Ansible credentials and bind them to hosts. Bound host credentials are used for deployments unless a host-specific override is supplied. Saved credentials retain one Vault version. Saved keys are checked against the current certificate before use. Unbind host credentials before deleting them or their hosts, and delete saved certificate credentials before removing a certificate. Vault must remain available and unsealed for cleanup and deployments. Job expiration remains ten minutes, and this integration does not add approvals or staged rollouts. The bundled Compose service is reachable from the app at `http://vault:8200`. Existing deployments that used `http://127.0.0.1:8200` must change `CBP_VAULT_ADDR`, recreate Vault once with `docker compose up -d vault`, and unseal it. If you set `NO_PROXY`, include `vault` in it. Use an HTTPS API address for Vault outside Compose. Protect the token and replace it before it expires.
+The web app removes temporary credentials when a worker claims a job or an administrator cancels it. It also cleans up temporary entries older than one hour, including entries left by interrupted requests. Administrators can save a private key and shared Ansible credentials per certificate, or create named Ansible credentials and bind them to hosts. Bound host credentials are used for deployments unless a host-specific override is supplied. Saved credentials retain one Vault version. Saved keys are checked against the current certificate before use. Unbind host credentials before deleting them or their hosts, and delete saved certificate credentials before removing a certificate. Vault must remain available and unsealed for cleanup and deployments. Job expiration remains ten minutes, and this integration does not add approvals or staged rollouts.
+
+### Upgrading Vault
+
+Verify your unseal-key quorum and a recoverable backup of the Vault file storage before recreating the container. For a consistent file backup, stop Vault while taking the volume snapshot and plan to unseal it after restart. Generate the TLS pair, set `CBP_VAULT_ADDR=https://vault:8200` and the CA file in `.env`, and run `docker compose --profile vault up -d --build vault` with the existing volume. Unseal Vault, check `docker compose exec vault vault status`, then rebuild web and the workers. Validate a disposable credential through CBP. Use the same backup, unseal and credential checks for Vault image upgrades. Renew the certificate before expiry, then recreate Vault and web to refresh the individual file mounts.
 
 ## Alert notifications
 
@@ -158,11 +191,11 @@ Set `CBP_LDAP_URL` to let directory users sign in with their directory password.
 | `CBP_LDAP_USER_FILTER` | `(&(sAMAccountName={username})(memberOf=CN=PKI-Users,OU=Groups,DC=corp,DC=local))` | Defaults to `(<username attribute>={username})`. Limit sign-in to one group here. |
 | `CBP_LDAP_CA_FILE` | `/run/cbp/ldap-ca.pem` | Your internal CA, if the directory certificate is not publicly trusted. |
 
-A directory user gets a CBP account on first sign-in. It starts with no permissions, so add it to a group under **Groups**. Signed-in users can see assets that have no access list, so use `CBP_LDAP_USER_FILTER` to choose who can sign in at all. Emails in `CBP_ADMIN_EMAILS` are administrators whether the account is local or from the directory. The sign-in page then shows a **Directory (LDAP)** tab, selected by default, and a **Local account** tab. Keep one local administrator for when the directory is unreachable. CBP never links a directory login to a local account with the same username or email. To let users sign in with their email address, include it in the filter, for example `(|(sAMAccountName={username})(mail={username}))`. Directory users change their password in the directory, not in CBP.
+A directory user gets a CBP account on first sign-in. It starts with no permissions, so add it to a group under **Groups**. Signed-in users can see assets explicitly shared with everyone, so use `CBP_LDAP_USER_FILTER` to choose who can sign in at all. Emails in `CBP_ADMIN_EMAILS` are administrators whether the account is local or from the directory. The sign-in page then shows a **Directory (LDAP)** tab, selected by default, and a **Local account** tab. Keep one local administrator for when the directory is unreachable. CBP never links a directory login to a local account with the same username or email. To let users sign in with their email address, include it in the filter, for example `(|(sAMAccountName={username})(mail={username}))`. Directory users change their password in the directory, not in CBP.
 
 ### Asset access
 
-Certificates, hosts, and Ansible credentials have an **Access** list of users and groups, plus an **Everyone can see this** switch. With the switch on, every signed-in user can see the asset. With it off, only listed users, members of listed groups, and administrators (`CBP_ADMIN_EMAILS` or **Sudo**) can see it. Everyone else gets a 404 on its page, and it is left out of lists, the overview, alerts, and deployment history. Deployments, runs, and alerts follow the certificate or host they belong to. Assets created before the switch existed that have an empty list stay visible to everyone.
+Certificates, hosts, and Ansible credentials have an **Access** list of users and groups, plus an **Everyone can see this** switch. With the switch on, every signed-in user can see the asset. With it off, only listed users, members of listed groups, and administrators (`CBP_ADMIN_EMAILS` or **Sudo**) can see it. Everyone else gets a 404 on its page, and it is left out of lists, the overview, alerts, and deployment history. Deployments, runs, and alerts follow the certificate or host they belong to. Assets with an empty list and the switch off are visible only to administrators.
 
 Being on the access list only lets someone see an asset. Changing it still needs the matching permission, such as **Manage certificates** or **Manage deployments**. Permissions decide what someone can do, and the access list decides which assets they can do it to.
 
@@ -180,7 +213,9 @@ In **Certificates → Register certificate**, choose **Create with Let’s Encry
 
 Choose **Create self-signed** to make a one-year certificate for internal DNS names, IP addresses, or DNS wildcards. Download the private key after creation, or save it to Vault if you have credential-management access. Enabling automatic renewal or saving the key to Vault also keeps an encrypted copy in the database so CBP can renew it.
 
-Each DNS name on the certificate must allow public HTTP on port 80. Configure the reverse proxy or web server for each name to forward `/.well-known/acme-challenge/*` to the CLM web app without authentication or rewriting that path. HTTP-01 supports regular DNS names. Wildcards and IP addresses are ineligible. Allow enough time for domain validation on the proxy’s certificate registration requests.
+Without a wildcard, each DNS name on the certificate must allow public HTTP on port 80. Configure the reverse proxy or web server for each name to forward `/.well-known/acme-challenge/*` to the CLM web app without authentication or rewriting that path. HTTP-01 supports regular DNS names. IP addresses are ineligible. Allow enough time for domain validation on the proxy’s certificate registration requests.
+
+Wildcards such as `*.example.com` use DNS-01 through Cloudflare. Create a Cloudflare API token with **Zone → Zone → Read** and **Zone → DNS → Edit** on the zone and set it as `CBP_CLOUDFLARE_API_TOKEN` in `.env` for Compose or `.env.local` for local development. When a certificate includes a wildcard, CBP validates all of its names this way, so none of them needs port 80. CBP adds each `_acme-challenge` TXT record, waits 20 seconds, and deletes it after validation. Renewals use the same token.
 
 CBP starts automatic renewal after two-thirds of the current certificate’s lifetime and retries failures hourly. Renewals save the new chain in the same certificate record and rotate the private key. CBP encrypts keys using `BETTER_AUTH_SECRET` and saves renewed keys to Vault when it is configured. The previous chain and its matching key are retained encrypted for fallback. Keep that secret stable across restarts. Manual self-signed renewal offers the rotated key for download in its dialog. Renewals mark linked deployments pending; deploy the updated certificate from its certificate page.
 

@@ -28,6 +28,7 @@ const source = {
   domain: certificates.domain,
   issuer: certificates.issuer,
   autoRenew: certificates.autoRenew,
+  dnsRenewalApproved: certificates.dnsRenewalApproved,
   hasRenewalKey: isNotNull(certificates.renewalKey),
   sans: certificates.sans,
   fullchain: certificates.fullchain,

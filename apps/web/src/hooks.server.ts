@@ -25,7 +25,7 @@ import {
   renewDueCertificate,
   selfSignedRenewalAvailable,
 } from '#lib/server/lets-encrypt.js';
-import { isDirectHttps } from '#lib/server/trusted-transport.js';
+import { isPublicWorkerRequest } from '#lib/server/trusted-transport.js';
 
 const controllerRoutes = [
   '/api/internal/controller/check-in',
@@ -125,10 +125,9 @@ const addSecurityHeaders: Handle = async ({ event, resolve }) => {
   return response;
 };
 
-// Controller routes are only for the controller, which never connects over direct HTTPS.
-const blockDirectControllerAccess: Handle = ({ event, resolve }) => {
+const blockPublicWorkerAccess: Handle = ({ event, resolve }) => {
   const { id } = event.route;
-  if (!building && id && controllerRoutes.includes(id) && isDirectHttps(event))
+  if (!building && isPublicWorkerRequest(event, id, dev))
     error(404, 'Not found');
   return resolve(event);
 };
@@ -267,7 +266,7 @@ const handleSession = sequence(
   checkAssetAccess,
 );
 
-export const handle: Handle = sequence(addSecurityHeaders, blockDirectControllerAccess, (input) => {
+export const handle: Handle = sequence(addSecurityHeaders, blockPublicWorkerAccess, (input) => {
   input.event.locals.user = null;
   return isSessionless(input.event.route.id) ? input.resolve(input.event) : handleSession(input);
 });

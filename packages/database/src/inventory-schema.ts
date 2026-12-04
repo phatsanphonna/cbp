@@ -90,6 +90,7 @@ export const assetAccess = pgTable(
 );
 
 export const hosts = pgTable('cbp_hosts', {
+  sshHostKey: text('ssh_host_key'),
   id: uuid().defaultRandom().primaryKey(),
   name: text().notNull().unique(),
   applianceType: text('appliance_type'),
@@ -142,6 +143,7 @@ export const certificates = pgTable('cbp_certificates', {
   fingerprint: text().unique(),
   fullchain: text(),
   sans: text().array().notNull().default([]),
+  dnsRenewalApproved: boolean('dns_renewal_approved').notNull().default(false),
   autoRenew: boolean('auto_renew').notNull().default(false),
   autoDeploy: boolean('auto_deploy').notNull().default(false),
   renewalRetryAt: instant('renewal_retry_at'),

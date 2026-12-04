@@ -1,85 +1,19 @@
-import { CBP_VAULT_ADDR, CBP_VAULT_TOKEN } from '$app/env/private';
-import createVault from 'node-vault';
-import { request as httpRequest } from 'node:http';
-import { request as httpsRequest } from 'node:https';
+import { CBP_VAULT_ADDR, CBP_VAULT_CA_FILE, CBP_VAULT_TOKEN } from '$app/env/private';
+import { readFileSync } from 'node:fs';
+import { createVaultClient } from './vault-client.js';
 
 const lifetimeMs = 10 * 60_000;
 const secrets = new Map<string, { value: string; expiresAt: number }>();
 const idPattern = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
-// node-vault otherwise sends local Vault requests through inherited proxy settings.
-const directRequest = {
-  defaults:
-    () =>
-    (options: {
-      uri: string;
-      method: string;
-      headers: Record<string, string>;
-      json?: unknown;
-      timeout?: number;
-    }) =>
-      new Promise((resolve, reject) => {
-        const url = new URL(options.uri);
-        const payload = options.json === undefined ? undefined : JSON.stringify(options.json);
-        const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(
-          url,
-          {
-            method: options.method,
-            headers: {
-              ...options.headers,
-              ...(payload ? { 'content-type': 'application/json' } : {}),
-            },
-          },
-          (response) => {
-            const chunks: Buffer[] = [];
-            let size = 0;
-            response.on('data', (chunk: Buffer) => {
-              size += chunk.length;
-              if (size > 1024 * 1024) response.destroy(new Error('Vault response too large'));
-              else chunks.push(chunk);
-            });
-            response.on('error', reject);
-            response.on('end', () => {
-              try {
-                const text = Buffer.concat(chunks).toString('utf8');
-                resolve({
-                  statusCode: response.statusCode,
-                  request: { path: url.pathname },
-                  body: text ? JSON.parse(text) : null,
-                });
-              } catch (error) {
-                reject(error);
-              }
-            });
-          },
-        );
-        request.setTimeout(options.timeout ?? 5000, () =>
-          request.destroy(new Error('Vault request timed out')),
-        );
-        request.on('error', reject);
-        request.end(payload);
-      }),
-};
-
 function vault() {
   if (!CBP_VAULT_ADDR && !CBP_VAULT_TOKEN) return null;
   if (!CBP_VAULT_ADDR || !CBP_VAULT_TOKEN) throw new Error('Vault configuration is incomplete');
-  const address = new URL(CBP_VAULT_ADDR);
-  // Plain HTTP stays on this host: loopback, or the bundled Compose service on the Docker network.
-  const local = ['127.0.0.1', 'localhost', '[::1]', 'vault'].includes(address.hostname);
-  if (
-    address.username ||
-    address.password ||
-    (address.protocol !== 'https:' && !(address.protocol === 'http:' && local))
-  )
-    throw new Error('Vault requires HTTPS, a loopback HTTP address, or the Compose vault service');
-  return createVault({
-    endpoint: CBP_VAULT_ADDR,
-    token: CBP_VAULT_TOKEN,
-    debug: () => {},
-    requestOptions: { timeout: 5000 },
-    ...(local ? { 'request-promise': directRequest } : {}),
-  });
+  return createVaultClient(
+    CBP_VAULT_ADDR,
+    CBP_VAULT_TOKEN,
+    CBP_VAULT_CA_FILE ? readFileSync(CBP_VAULT_CA_FILE) : undefined,
+  );
 }
 
 function path(id: string) {

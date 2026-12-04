@@ -518,20 +518,20 @@ export function withDeploymentHost<T>(
   db: Database,
   hostId: string,
   worker: Worker,
-  work: (tx: Transaction) => Promise<T>,
+  work: (tx: Transaction, sshHostKey: string | null) => Promise<T>,
 ) {
   if (worker.method === 'Agent') {
     return withAgentHost(db, hostId, async (tx) =>
-      (await agentHash(tx, hostId)) === worker.hash ? work(tx) : ('denied' as const),
+      (await agentHash(tx, hostId)) === worker.hash ? work(tx, null) : ('denied' as const),
     );
   }
   return db.transaction(async (tx) => {
     const [host] = await tx
-      .select({ id: hosts.id })
+      .select({ sshHostKey: hosts.sshHostKey })
       .from(hosts)
       .where(and(eq(hosts.id, hostId), eq(hosts.ansibleManaged, true)))
       .for('update');
-    return host ? work(tx) : ('missing' as const);
+    return host ? work(tx, host.sshHostKey) : ('missing' as const);
   });
 }
 
@@ -608,11 +608,11 @@ export function claimDeployment<T>(
   db: Database,
   hostId: string,
   identity: string | Worker,
-  materialize: (job: Job, collectHostFacts: boolean) => T,
+  materialize: (job: Job, collectHostFacts: boolean, sshHostKey: string | null) => T,
 ) {
   const worker =
     typeof identity === 'string' ? ({ method: 'Agent', hash: identity } as const) : identity;
-  return withDeploymentHost(db, hostId, worker, async (tx) => {
+  return withDeploymentHost(db, hostId, worker, async (tx, sshHostKey) => {
     const [job] = await tx
       .select()
       .from(deploymentJobs)
@@ -644,7 +644,7 @@ export function claimDeployment<T>(
       return null;
     }
     const collectHostFacts = worker.method === 'Ansible' && !(await agentHash(tx, hostId));
-    const payload = materialize(job, collectHostFacts);
+    const payload = materialize(job, collectHostFacts, sshHostKey);
     await tx
       .update(deploymentJobs)
       .set({

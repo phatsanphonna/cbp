@@ -1,4 +1,4 @@
-import { and, asc, eq, exists, inArray, notExists, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, exists, inArray, like, or, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { openDatabase } from './index.js';
 import { user } from './auth-schema.js';
@@ -20,7 +20,6 @@ function accessOf(kind: AssetKind, id: AnyPgColumn | SQL) {
   return and(eq(assetAccess.assetKind, kind), sql`${assetAccess.assetId} = ${id}`);
 }
 
-// Assets open to everyone, or with no owners (older ones), are visible to all; others only to their users and group members.
 export function visibleAsset(
   db: Pick<Database, 'select'>,
   kind: AssetKind,
@@ -36,7 +35,6 @@ export function visibleAsset(
         .from(assetAccess)
         .where(and(accessOf(kind, id), eq(assetAccess.everyone, true))),
     ),
-    notExists(owners().where(ownersOf(kind, id))),
     exists(
       owners().where(
         and(
@@ -91,7 +89,6 @@ export async function visibleAssetIds(
     const owners = owned.filter((owner) => owner.id === id);
     return (
       open.some((asset) => asset.id === id) ||
-      !owners.length ||
       owners.some(
         (owner) =>
           owner.userId === viewer.userId ||
@@ -124,7 +121,7 @@ export async function listAssetOwners(db: Database, kind: AssetKind, id: string)
     users,
     groups,
     creatorId: access?.creatorId ?? null,
-    everyone: Boolean(access?.everyone) || (!users.length && !groups.length),
+    everyone: Boolean(access?.everyone),
   };
 }
 
@@ -214,12 +211,14 @@ export async function removeAssetOwners(db: Database | Transaction, kind: AssetK
   await db.delete(assetAccess).where(accessOf(kind, sql`${id}::uuid`));
 }
 
-// Host alerts target a host id; every other alert rule targets a certificate id.
+// Monitored endpoints are shared. Host and certificate alerts follow the asset access list.
 export function visibleAlert(db: Pick<Database, 'select'>, viewer: Viewer | undefined) {
   if (!viewer) return undefined;
   const target = sql`(case when ${alerts.targetId} ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then ${alerts.targetId}::uuid end)`;
   const hostAlert = sql`coalesce(${alerts.ruleKey}, '') like 'host-no-reply:%'`;
   return or(
+    like(alerts.ruleKey, 'endpoint-expiry:%'),
+    like(alerts.ruleKey, 'endpoint-error:%'),
     and(hostAlert, visibleAsset(db, 'host', target, viewer)),
     and(sql`not (${hostAlert})`, visibleAsset(db, 'certificate', target, viewer)),
   );

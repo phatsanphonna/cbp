@@ -19,7 +19,7 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import type { openDatabase } from './index.js';
-import { removeAssetOwners, visibleAlert, visibleAsset, type Viewer } from './asset-owners.js';
+import { addAssetOwner, removeAssetOwners, visibleAlert, visibleAsset, type Viewer } from './asset-owners.js';
 import {
   alerts,
   certificates,
@@ -40,6 +40,7 @@ const {
   owner: _legacyOwner,
   groupId: _legacyGroup,
   autoRenew: _autoRenew,
+  dnsRenewalApproved: _dnsRenewalApproved,
   renewalRetryAt: _renewalRetryAt,
   renewalError: _renewalError,
   renewalKey: _renewalKey,
@@ -264,12 +265,24 @@ export function registerHost(
     typeof hosts.$inferInsert,
     'name' | 'agentManaged' | 'ansibleManaged' | 'applianceType'
   >,
+  ownerId?: string,
 ) {
-  return db
-    .insert(hosts)
-    .values(values)
-    .onConflictDoNothing({ target: hosts.name })
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .insert(hosts)
+      .values(values)
+      .onConflictDoNothing({ target: hosts.name })
+      .returning({ id: hosts.id });
+    if (rows[0] && ownerId) await addAssetOwner(tx, 'host', rows[0].id, ownerId);
+    return rows;
+  });
+}
+
+export async function saveSshHostKey(db: Database, id: string, sshHostKey: string) {
+  const [host] = await db.update(hosts).set({ sshHostKey })
+    .where(and(eq(hosts.id, id), eq(hosts.ansibleManaged, true)))
     .returning({ id: hosts.id });
+  return Boolean(host);
 }
 
 export type HostReport = Pick<
@@ -499,12 +512,16 @@ export async function findCertificateVersion(db: Database, id: string, versionId
   return version ?? null;
 }
 
-export function registerCertificate(db: Database, values: typeof certificates.$inferInsert) {
-  return db
-    .insert(certificates)
-    .values(values)
-    .onConflictDoNothing({ target: certificates.fingerprint })
-    .returning({ id: certificates.id });
+export function registerCertificate(db: Database, values: typeof certificates.$inferInsert, ownerId?: string) {
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .insert(certificates)
+      .values(values)
+      .onConflictDoNothing({ target: certificates.fingerprint })
+      .returning({ id: certificates.id });
+    if (rows[0] && ownerId) await addAssetOwner(tx, 'certificate', rows[0].id, ownerId);
+    return rows;
+  });
 }
 
 type CertificateReplacement = Pick<
@@ -522,6 +539,7 @@ export async function updateCertificateChain(
     retryAt: Date;
     encryptedKey: string | null;
     previousEncryptedKey?: string | null;
+    dnsRenewalApproved?: boolean;
   },
 ) {
   if (!inventoryId.test(id)) return false;
@@ -574,6 +592,7 @@ export async function updateCertificateChain(
           ...replacement,
           ...(renewal || chainChanged
             ? {
+                dnsRenewalApproved: renewal?.dnsRenewalApproved ?? false,
                 renewalKey: renewal
                   ? renewal.encryptedKey
                   : restored

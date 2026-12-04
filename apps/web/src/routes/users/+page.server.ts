@@ -1,3 +1,4 @@
+import { withAccessChange } from '#lib/server/access-change.js';
 import { resolve } from '$app/paths';
 import { removeAuthUser } from '@cbp/database/auth-schema';
 import {
@@ -86,21 +87,23 @@ export const actions: Actions = {
       return fail(400, { message: 'Choose a valid user account.' });
     }
     locals.auditTargetId = id;
-    const database = getDatabase();
-    const target = (await listAccessUsers(database)).find((user) => user.id === id);
-    if (
-      target &&
-      (isAdminEmail(target.email) || target.permissions.includes('sudo')) &&
-      !hasPermission(locals.user, 'sudo')
-    )
-      return fail(403, { message: 'Only a sudo user can remove an administrator.' });
-    const result = await removeAuthUser(database, actorId, id);
-    if (result === 'self') return fail(400, { message: 'You cannot remove your own account.' });
-    if (result === 'missing')
-      return fail(404, {
-        message: 'That user account has already been removed.',
-      });
-    if (result === 'forbidden') error(403, 'Your account is no longer active.');
+    const failure = await withAccessChange(actorId, 'users.manage', async (database, actor) => {
+      const target = (await listAccessUsers(database)).find((user) => user.id === id);
+      if (
+        target &&
+        (isAdminEmail(target.email) || target.permissions.includes('sudo')) &&
+        !hasPermission(actor, 'sudo')
+      )
+        return fail(403, { message: 'Only a sudo user can remove an administrator.' });
+      const result = await removeAuthUser(database, actorId, id);
+      if (result === 'self') return fail(400, { message: 'You cannot remove your own account.' });
+      if (result === 'missing')
+        return fail(404, {
+          message: 'That user account has already been removed.',
+        });
+      if (result === 'forbidden') error(403, 'Your account is no longer active.');
+    });
+    if (failure) return failure;
     redirect(303, `${resolve('/users')}?removed=1`);
   },
   assignGroups: async (event) => {
@@ -127,24 +130,25 @@ export const actions: Actions = {
       return fail(400, { message: 'Choose a valid user and group list.' });
     }
     locals.auditTargetId = userId;
-    const database = getDatabase();
-    const [users, groups] = await Promise.all([
-      listAccessUsers(database),
-      listAccessGroups(database),
-    ]);
-    const current = new Set(users.find((user) => user.id === userId)?.groupIds);
-    const nextGroupIds = new Set(groupIds);
-    const changed = groups.filter((group) => current.has(group.id) !== nextGroupIds.has(group.id));
-    if (!canChangeGroupMembership(locals.user, changed))
-      return fail(403, {
-        message: 'You can only change membership of groups whose permissions you hold.',
-      });
-    const result = await setAccessUserGroups(database, userId, groupIds);
-    if (result === 'missing')
-      return fail(404, { message: 'That user account has already been removed.' });
-    if (result === 'invalid-groups')
-      return fail(400, { message: 'One or more selected groups no longer exist.' });
-    return { success: 'User groups updated.' };
+    return withAccessChange(actorId, 'groups.manage', async (database, actor) => {
+      const [users, groups] = await Promise.all([
+        listAccessUsers(database),
+        listAccessGroups(database),
+      ]);
+      const current = new Set(users.find((user) => user.id === userId)?.groupIds);
+      const nextGroupIds = new Set(groupIds);
+      const changed = groups.filter((group) => current.has(group.id) !== nextGroupIds.has(group.id));
+      if (!canChangeGroupMembership(actor, changed))
+        return fail(403, {
+          message: 'You can only change membership of groups whose permissions you hold.',
+        });
+      const result = await setAccessUserGroups(database, userId, groupIds);
+      if (result === 'missing')
+        return fail(404, { message: 'That user account has already been removed.' });
+      if (result === 'invalid-groups')
+        return fail(400, { message: 'One or more selected groups no longer exist.' });
+      return { success: 'User groups updated.' };
+    });
   },
   assignPermissions: async (event) => {
     const { request, locals } = event;
@@ -167,19 +171,20 @@ export const actions: Actions = {
       return fail(400, { message: 'Choose a valid user and permission list.' });
     }
     locals.auditTargetId = userId;
-    const database = getDatabase();
-    const target = (await listAccessUsers(database)).find((user) => user.id === userId);
-    if (!target) return fail(404, { message: 'That user account has already been removed.' });
-    if (isAdminEmail(target.email))
-      return fail(403, {
-        message: 'Sudo access for this user is managed by CBP_ADMIN_EMAILS.',
-      });
-    const permissions = submitted.includes('sudo') ? ['sudo'] : [...new Set(submitted)];
-    if (!canChangeSudoGrant(locals.user, target.directPermissions, permissions))
-      return fail(403, { message: 'Only a sudo user can grant or revoke sudo.' });
-    const result = await setAccessUserPermissions(database, userId, permissions);
-    if (result === 'missing')
-      return fail(404, { message: 'That user account has already been removed.' });
-    return { success: 'User permissions updated.' };
+    return withAccessChange(locals.user!.id, 'permissions.manage', async (database, actor) => {
+      const target = (await listAccessUsers(database)).find((user) => user.id === userId);
+      if (!target) return fail(404, { message: 'That user account has already been removed.' });
+      if (isAdminEmail(target.email))
+        return fail(403, {
+          message: 'Sudo access for this user is managed by CBP_ADMIN_EMAILS.',
+        });
+      const permissions = submitted.includes('sudo') ? ['sudo'] : [...new Set(submitted)];
+      if (!canChangeSudoGrant(actor, target.directPermissions, permissions))
+        return fail(403, { message: 'Only a sudo user can grant or revoke sudo.' });
+      const result = await setAccessUserPermissions(database, userId, permissions);
+      if (result === 'missing')
+        return fail(404, { message: 'That user account has already been removed.' });
+      return { success: 'User permissions updated.' };
+    });
   },
 };

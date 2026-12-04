@@ -74,7 +74,10 @@ if [[ $# -eq 0 ]]; then
   [[ $(ask 'Run the bundled Vault for saved credentials? (y/N)' n) == [Yy]* ]] && profiles=vault
   [[ $(ask 'Run the Ansible worker for agentless Nginx hosts? (y/N)' n) == [Yy]* ]] &&
     profiles=${profiles:+$profiles,}ansible
-  proxy=$(ask 'HTTP(S) proxy for builds and outbound requests (blank for none)' "$proxy")
+  if [[ -n $proxy ]]; then printf 'A proxy is configured in the environment.\n'; fi
+  read -rs -p 'Proxy URL (hidden; Enter keeps the current setting): ' replacement_proxy
+  printf '\n'
+  proxy=${replacement_proxy:-$proxy}
 else
   address=$1
   web_origin=${2:-http://127.0.0.1:3000}
@@ -207,6 +210,10 @@ NO_PROXY='$no_proxy_list'
 EOF
 fi
 
+if [[ $profiles == *vault* ]]; then
+  bash scripts/setup-vault-tls.sh
+  printf 'CBP_VAULT_CA_FILE=./vault-tls/vault.pem\n' >> "$stage/.env"
+fi
 if [[ $cert_to_check != "$cert" ]]; then
   ln -T -- "$key_to_check" "$key"
   ln -T -- "$cert_to_check" "$cert"
@@ -233,7 +240,7 @@ if [[ $profiles == *ansible* ]]; then
 fi
 if [[ $profiles == *vault* ]]; then
   printf 'Start with "docker compose up -d --build", then initialize Vault (README: Vault deployment secrets)\n'
-  printf 'and add CBP_VAULT_ADDR=http://vault:8200 and CBP_VAULT_TOKEN to .env.\n'
+  printf 'and add CBP_VAULT_ADDR=https://vault:8200 and CBP_VAULT_TOKEN to .env.\n'
 else
   printf 'Start with "docker compose up -d --build". Later updates: bash update-docker.sh\n'
 fi

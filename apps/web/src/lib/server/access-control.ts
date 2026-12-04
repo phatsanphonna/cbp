@@ -75,7 +75,7 @@ export function hasPermission(user: AccessUser | undefined, permission: AccessPe
   );
 }
 
-// Admins and sudo see every asset (null); everyone else is limited to unowned or owned assets.
+// Admins and sudo see every asset (null); everyone else is limited to explicitly shared or owned assets.
 export function assetViewer(
   user: (NonNullable<AccessUser> & { id: string; groupIds: number[] }) | null | undefined,
 ) {
@@ -137,6 +137,7 @@ export function requiredWritePermission(
   if (route === '/hosts/[id]') {
     if (['linkDeployment', 'updateEndpoint', 'removeDeployment'].includes(action))
       return 'deployments.manage';
+    if (action === 'saveSshHostKey') return 'sudo';
     if (action === 'bindCredential') return 'credentials.manage';
     if (['inviteAgent', 'resetAgent'].includes(action)) return 'agents.manage';
     return 'hosts.manage';

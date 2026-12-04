@@ -14,6 +14,7 @@ import {
   removeHost,
   saveHostPing,
   saveHostReport,
+  saveSshHostKey,
 } from '@cbp/database/inventory';
 import {
   agentCaPaths,
@@ -31,6 +32,7 @@ import {
   savedCredentialsAvailable,
 } from '#lib/server/deployment-secrets.js';
 import { hostIpAddress } from '#lib/server/host-address.js';
+import { parseSshHostKey } from '#lib/server/ssh-host-key.js';
 import { parseHostReport } from '#lib/server/host-report.js';
 import {
   linkDeploymentAction,
@@ -93,6 +95,7 @@ export const load: PageServerLoad = async (event) => {
     agentDeployments,
     credentials,
     canManageHosts,
+    canSetSshHostKey: hasPermission(event.locals.user, 'sudo') && hasTrustedTransport(event),
     canManageCredentials,
     canManageDeployments,
     canManageCertificates,
@@ -131,6 +134,15 @@ export const load: PageServerLoad = async (event) => {
 };
 
 export const actions: Actions = {
+  saveSshHostKey: async (event) => {
+    if (!hasPermission(event.locals.user, 'sudo') || !hasTrustedTransport(event))
+      error(403, 'SSH host key changes require Sudo over a trusted connection.');
+    const key = parseSshHostKey((await event.request.formData()).get('sshHostKey'));
+    if (!key) return fail(400, { sshKeyError: 'Enter an OpenSSH Ed25519, ECDSA, or RSA public host key.' });
+    if (!(await saveSshHostKey(getDatabase(), event.params.id, key)))
+      error(404, 'Ansible host not found.');
+    return { sshKeyMessage: 'SSH host key saved.' };
+  },
   bindCredential: async (event) => {
     if (!hasPermission(event.locals.user, 'credentials.manage') || !hasTrustedTransport(event))
       error(403, 'Credential management permission and a trusted connection are required.');

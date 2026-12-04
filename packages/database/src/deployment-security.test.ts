@@ -11,7 +11,7 @@ import {
 } from './deployment-jobs.js';
 import { revokeHostAgent } from './host-agents.js';
 import { openDatabase } from './index.js';
-import { removeHost } from './inventory.js';
+import { removeHost, saveSshHostKey } from './inventory.js';
 import {
   certificates,
   deploymentJobs,
@@ -93,7 +93,9 @@ test.skipIf(!databaseURL)(
           (row) => row.id,
         ),
       ).toBeNull();
-      expect(await claimDeployment(db, hostId, worker, (row) => row.fullchain)).toBe('chain');
+      await saveSshHostKey(db, hostId, 'current public key');
+      expect(await claimDeployment(db, hostId, worker, (row, _, key) => [row.fullchain, key]))
+        .toEqual(['chain', 'current public key']);
       expect(await claimDeployment(db, hostId, worker, (row) => row.id)).toBeNull();
       expect(await finishDeployment(db, hostId, worker, id, null)).toBe('ok');
       expect(await finishDeployment(db, hostId, worker, id, null)).toBe('ok');

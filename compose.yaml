@@ -19,7 +19,7 @@ x-web-build: &web-build
 services:
   # PostgreSQL database.
   db:
-    image: postgres:19.0-alpine3.23
+    image: postgres:19.0-alpine3.23@sha256:40ad7e457013448b5522c6c5d30dccb8248959c41adc0e56c1785be4293bbd67
     environment:
       POSTGRES_DB: cbp
       POSTGRES_USER: cbp
@@ -66,8 +66,10 @@ services:
       CBP_CONTROLLER_TOKEN: ${CBP_CONTROLLER_TOKEN:?Set CBP_CONTROLLER_TOKEN in .env}
       CBP_ANSIBLE_TOKEN: ${CBP_ANSIBLE_TOKEN:-}
       CBP_VAULT_ADDR: ${CBP_VAULT_ADDR:-}
+      CBP_VAULT_CA_FILE: ${CBP_VAULT_CA_FILE:+/run/cbp/vault-ca.pem}
       CBP_VAULT_TOKEN: ${CBP_VAULT_TOKEN:-}
       CBP_LETS_ENCRYPT_EMAIL: ${CBP_LETS_ENCRYPT_EMAIL:-}
+      CBP_CLOUDFLARE_API_TOKEN: ${CBP_CLOUDFLARE_API_TOKEN:-}
       CBP_ALERT_SLACK_TOKEN: ${CBP_ALERT_SLACK_TOKEN:-}
       CBP_ALERT_LINE_TOKEN: ${CBP_ALERT_LINE_TOKEN:-}
       CBP_ALERT_TELEGRAM_TOKEN: ${CBP_ALERT_TELEGRAM_TOKEN:-}
@@ -92,6 +94,12 @@ services:
       - type: bind
         source: ${CBP_AGENT_CA_DOWNLOAD_FILE:-${CBP_CONTROLLER_TLS_CERT:-./controller-fullchain.pem}}
         target: /run/cbp/agent-ca-download.pem
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CBP_VAULT_CA_FILE:-${CBP_CONTROLLER_TLS_CERT:-./controller-fullchain.pem}}
+        target: /run/cbp/vault-ca.pem
         read_only: true
         bind:
           create_host_path: false
@@ -144,13 +152,26 @@ services:
     command:
       - 'server'
     environment:
-      VAULT_ADDR: http://127.0.0.1:8200
+      VAULT_ADDR: https://127.0.0.1:8200
+      VAULT_CACERT: /run/cbp/vault.pem
     # Own network namespace, so recreating web does not restart (and reseal) Vault.
-    # The web app reaches it at http://vault:8200; no host port is published.
+    # The web app reaches it at https://vault:8200; no host port is published.
     cap_add:
       - IPC_LOCK
     volumes:
       - cbp-vault:/vault/file
+      - type: bind
+        source: ./vault-tls/vault.pem
+        target: /run/cbp/vault.pem
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./vault-tls/vault.key
+        target: /run/cbp/vault.key
+        read_only: true
+        bind:
+          create_host_path: false
     restart: unless-stopped
 
   # gRPC front door for agents.
@@ -161,7 +182,7 @@ services:
       args: *proxy-args
     environment:
       CBP_CONTROLLER_TOKEN: ${CBP_CONTROLLER_TOKEN:?Set CBP_CONTROLLER_TOKEN in .env}
-      CBP_WEB_URL: http://127.0.0.1:3000
+      CBP_WEB_URL: http://127.0.0.1:3001
     # The controller can use plain HTTP on loopback inside this shared namespace.
     network_mode: service:web
     depends_on:
@@ -194,7 +215,7 @@ services:
     init: true
     environment:
       CBP_ANSIBLE_TOKEN: ${CBP_ANSIBLE_TOKEN:-}
-      CBP_ANSIBLE_WEB_URL: http://127.0.0.1:3000
+      CBP_ANSIBLE_WEB_URL: http://127.0.0.1:3001
     network_mode: service:web
     depends_on:
       web:
